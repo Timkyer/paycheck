@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Navbar from "../components/layout/Navbar";
 import { sendChatMessage, searchJobs } from "../api/api";
@@ -21,13 +21,6 @@ strengths: string[];
 directions: string[];
 skillGaps: string[];
 nextQuestions: string[];
-};
-
-type RecentChat = {
-id: string;
-title: string;
-subtitle: string;
-time: string;
 };
 
 type JobPreview = {
@@ -84,46 +77,211 @@ type AIResponseData = {
   interview?: {
     stage: string;
     isInterviewMode: boolean;
+    shouldShowSummary?: boolean;
+    conversationDepth?: number;
+    profileProgress?: string;
+    missingFields?: string[];
     summaryTitle: string;
     summary: string;
     strengths: string[];
     directions: string[];
     openQuestions: string[];
     nextQuestion?: string;
+    profile?: Record<string, any>;
+    enrichment?: Record<string, any>;
   };
 
   meta?: {
     usedRealJobs?: boolean;
     mode?: string;
+    matchConfidence?: string;
   };
 };
 
 const initialAnalysis: AnalysisState = {
-title: "Richtung wird erkannt",
-fitScore: 24,
-summary:
-"Nina sammelt erste Signale aus deinem Input und beginnt daraus eine Richtung und ein Profilbild abzuleiten.",
-profileStage: "Erstkontakt",
-strengths: ["Motiviert"],
-directions: ["Orientierung", "Erstgespräch"],
-skillGaps: ["Ziel genauer formulieren"],
-nextQuestions: [
-"Was ist dein Zieljob?",
-"Was interessiert dich beruflich am meisten?",
-],
+title: "",
+fitScore: 0,
+summary: "",
+profileStage: "",
+strengths: [],
+directions: [],
+skillGaps: [],
+nextQuestions: [],
 };
+
+// ============================================================
+// PERSISTENCE — module-level constants and helpers
+// ============================================================
+const CONV_STORAGE_KEY = "nina_conversations";
+const ACTIVE_CONV_KEY = "nina_active_conversation";
+const PROFILE_STORAGE_KEY = "nina_user_profile";
+
+type StoredConversation = {
+  id: string;
+  title: string;
+  messages: Message[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+function loadConversations(): StoredConversation[] {
+  try {
+    const raw = localStorage.getItem(CONV_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch { return []; }
+}
+
+function saveConversations(convs: StoredConversation[]) {
+  localStorage.setItem(CONV_STORAGE_KEY, JSON.stringify(convs));
+}
+
+function generateConversationTitle(msgs: Message[]): string {
+  const userMsgs = msgs.filter((m) => m.role === "user").map((m) => m.text.toLowerCase());
+  const combined = userMsgs.join(" ");
+  if (combined.includes("marketing")) return "Marketing Karriere";
+  if (combined.includes("content") || combined.includes("social media")) return "Content / Social Media";
+  if (combined.includes("design") || combined.includes("ux")) return "Design / UX";
+  if (combined.includes("remote")) return "Remote Jobs";
+  if (combined.includes("sales") || combined.includes("vertrieb")) return "Sales & Vertrieb";
+  if (combined.includes("ausbildung")) return "Ausbildung";
+  if (combined.includes("studium")) return "Studium";
+  if (userMsgs.length > 0) {
+    const first = userMsgs[0].substring(0, 30);
+    return first.length > 25 ? first.substring(0, 25) + "…" : first;
+  }
+  return "Neues Gespräch";
+}
+
+function formatTimeAgo(dateStr: string): string {
+  const d = new Date(dateStr);
+  const now = new Date();
+  const diffMs = now.getTime() - d.getTime();
+  const diffMin = Math.floor(diffMs / 60000);
+  if (diffMin < 60) return "Gerade eben";
+  const diffH = Math.floor(diffMin / 60);
+  if (diffH < 24) return `Vor ${diffH}h`;
+  const diffD = Math.floor(diffH / 24);
+  if (diffD === 1) return "Gestern";
+  if (diffD < 7) return `Vor ${diffD} Tagen`;
+  return d.toLocaleDateString("de-DE", { day: "numeric", month: "short" });
+}
+
+function loadStoredProfile(): Record<string, any> {
+  try {
+    const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch { return {}; }
+}
+
+function saveStoredProfile(profile: Record<string, any>) {
+  const existing = loadStoredProfile();
+  const merged = { ...existing };
+  for (const [k, v] of Object.entries(profile)) {
+    if (v !== null && v !== undefined && (typeof v !== "object" || (Array.isArray(v) && v.length > 0))) {
+      merged[k] = v;
+    }
+  }
+  localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(merged));
+}
+
+// ============================================================
 
 export default function ChatPage() {
 const navigate = useNavigate();
 const { user } = useAuth();
+// DEV TOGGLE: set to true/false to test premium states, or use user state
 const isPremium = !!user?.isPremium;
 
 
-const [messages, setMessages] = useState<Message[]>([]);
+// --- PERSISTENCE: load from localStorage synchronously on mount ---
+// hydrated gates ALL saves — only flipped to true after first user interaction
+const hydrated = useRef(false);
+
+// Read "seen before" synchronously — no effect needed
+const [hasSeenNinaBefore] = useState(() => {
+  const seen = localStorage.getItem("nina_seen_before");
+  if (seen === "true") return true;
+  localStorage.setItem("nina_seen_before", "true");
+  return false;
+});
+
+const [conversationId, setConversationId] = useState(() => {
+  const stored = localStorage.getItem(ACTIVE_CONV_KEY);
+  const convs = loadConversations();
+  if (stored && convs.some((c) => c.id === stored)) return stored;
+  if (convs.length > 0) {
+    const latest = convs.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    localStorage.setItem(ACTIVE_CONV_KEY, latest.id);
+    return latest.id;
+  }
+  return crypto.randomUUID();
+});
+
+const [messages, setMessages] = useState<Message[]>(() => {
+  const convs = loadConversations();
+  const found = convs.find((c) => c.id === conversationId);
+  // Restore persisted messages if they exist
+  if (found && found.messages.length > 0) return found.messages;
+  // Otherwise build welcome message synchronously — no effect race
+  const name = user?.firstName;
+  return [{
+    id: "welcome",
+    role: "assistant" as const,
+    text: hasSeenNinaBefore
+      ? `Schön, dich wiederzusehen${name ? `, ${name}` : ""}.\n\nLass uns da weitermachen, wo wir aufgehört haben.\n\nWoran willst du heute arbeiten — eher Richtung, passende Jobs oder deine nächsten besten Chancen?`
+      : `Hallo${name ? ` ${name}` : ""}, ich bin Nina.\n\nJetzt lernen wir uns erstmal richtig kennen.\n\nErzähl mir kurz, wie deine bisherigen Erfahrungen waren — was dir daran gefallen hat und was eher nicht.\n\nDann finden wir gemeinsam heraus, wo deine stärksten Chancen wirklich liegen.`,
+  }];
+});
+
+// Switch to a different conversation
+function switchConversation(id: string) {
+  // Save current conversation first
+  if (hydrated.current && messages.length > 0) {
+    const convs = loadConversations();
+    const idx = convs.findIndex((c) => c.id === conversationId);
+    const now = new Date().toISOString();
+    const title = generateConversationTitle(messages);
+    if (idx >= 0) {
+      convs[idx] = { ...convs[idx], messages, title, updatedAt: now };
+    } else {
+      convs.push({ id: conversationId, title, messages, createdAt: now, updatedAt: now });
+    }
+    localStorage.setItem(CONV_STORAGE_KEY, JSON.stringify(convs));
+  }
+  // Load the target conversation
+  const convs = loadConversations();
+  const target = convs.find((c) => c.id === id);
+  setConversationId(id);
+  setMessages(target?.messages || []);
+  localStorage.setItem(ACTIVE_CONV_KEY, id);
+}
+
+// Create a new conversation
+function startNewConversation() {
+  // Save current first
+  if (hydrated.current && messages.length > 0) {
+    const convs = loadConversations();
+    const idx = convs.findIndex((c) => c.id === conversationId);
+    const now = new Date().toISOString();
+    const title = generateConversationTitle(messages);
+    if (idx >= 0) {
+      convs[idx] = { ...convs[idx], messages, title, updatedAt: now };
+    } else {
+      convs.push({ id: conversationId, title, messages, createdAt: now, updatedAt: now });
+    }
+    localStorage.setItem(CONV_STORAGE_KEY, JSON.stringify(convs));
+  }
+  // Create fresh
+  const newId = crypto.randomUUID();
+  setConversationId(newId);
+  setMessages([]);
+  localStorage.setItem(ACTIVE_CONV_KEY, newId);
+}
+
+const [appHubExpanded, setAppHubExpanded] = useState(false);
 
 const [input, setInput] = useState("");
 const [typing, setTyping] = useState(false);
-const [hasSeenNinaBefore, setHasSeenNinaBefore] = useState(false);
 
 const [liveStage, setLiveStage] = useState<
 "idle" | "input" | "analysis" | "matching" | "application" | "ready"
@@ -149,33 +307,6 @@ const thinkingSteps = [
 "Nina formuliert gerade die stärkste nächste Antwort ...",
 ];
 
-const recentChats: RecentChat[] = [
-{
-id: "r1",
-title: "Erstes Karrieregespräch",
-subtitle: "Ziele und Richtung",
-time: "Heute",
-},
-{
-id: "r2",
-title: "Marketing Fokus",
-subtitle: "Rollen und Chancen",
-time: "Gestern",
-},
-{
-id: "r3",
-title: "Remote Jobs",
-subtitle: "Flexibles Arbeiten",
-time: "Diese Woche",
-},
-{
-id: "r4",
-title: "Profil aufbauen",
-subtitle: "Stärken und Lücken",
-time: "Zuletzt",
-},
-];
-
 const fallbackQuickReplies = [
   "Ich suche Marketing Jobs in Berlin",
   "Ich will Remote arbeiten",
@@ -193,16 +324,206 @@ const conversationText = useMemo(
 [messages]
 );
 
-const activeAnalysis = useMemo(
-() => buildAnalysis(input.trim() ? input : conversationText),
-[input, conversationText]
-);
+// Steckbrief: structured profile card from auth + server data
+// Global profile: merge persisted profile with current server data
+const globalProfile = useMemo(() => {
+  const stored = loadStoredProfile();
+  const serverProfile = aiData?.interview?.profile as Record<string, any> | undefined;
+  const serverEnrichment = aiData?.interview?.enrichment as Record<string, any> | undefined;
+  // Merge: server data wins for arrays (append unique), stored is baseline
+  const merged: Record<string, any> = { ...stored };
+  if (serverProfile) {
+    for (const [k, v] of Object.entries(serverProfile)) {
+      if (v === null || v === undefined) continue;
+      if (Array.isArray(v) && Array.isArray(merged[k])) {
+        merged[k] = [...new Set([...merged[k], ...v])];
+      } else if (Array.isArray(v) && v.length > 0) {
+        merged[k] = v;
+      } else if (typeof v === "string" && v) {
+        merged[k] = v;
+      }
+    }
+  }
+  if (serverEnrichment) {
+    for (const [k, v] of Object.entries(serverEnrichment)) {
+      if (v === null || v === undefined) continue;
+      if (Array.isArray(v) && Array.isArray(merged[k])) {
+        merged[k] = [...new Set([...merged[k], ...v])];
+      } else if (Array.isArray(v) && v.length > 0) {
+        merged[k] = v;
+      } else if (typeof v === "string" && v) {
+        merged[k] = v;
+      }
+    }
+  }
+  return merged;
+}, [aiData]);
+
+const steckbrief = useMemo(() => {
+  const constraints = (globalProfile.constraints || []) as string[];
+
+  const name = user?.firstName
+    ? `${user.firstName} ${user.lastName || ""}`.trim()
+    : null;
+
+  const locConstraint = constraints.find((c: string) => c.startsWith("Ort:"));
+  const standort = locConstraint ? locConstraint.replace("Ort: ", "") : (user?.city || null);
+
+  const alter = user?.age || null;
+
+  let status: string | null = null;
+  const statusMap: [string, string][] = [
+    ["Sucht: Ausbildung", "Sucht Ausbildung"],
+    ["Sucht: Studium", "Student / Studieninteresse"],
+    ["Sucht: Festanstellung", "Berufstätig / Jobsuche"],
+    ["Sucht: Freelance/Selbstständig", "Freelancer / Selbstständig"],
+  ];
+  for (const [key, label] of statusMap) {
+    if (constraints.includes(key)) { status = label; break; }
+  }
+  if (!status) {
+    const eduConstraint = constraints.find((c: string) => c.startsWith("Bildung:"));
+    if (eduConstraint) status = eduConstraint.replace("Bildung: ", "");
+  }
+  if (!status && globalProfile.background) status = "Berufserfahrung vorhanden";
+
+  let workModel: string | null = null;
+  if (constraints.includes("remote")) workModel = "Remote";
+  else if (constraints.includes("hybrid")) workModel = "Hybrid";
+  else if (constraints.includes("onsite")) workModel = "Vor Ort";
+
+  const salaryConstraint = constraints.find((c: string) => c.startsWith("Gehalt:"));
+  const gehalt = salaryConstraint ? salaryConstraint.replace("Gehalt: ", "") : null;
+
+  const hasAnyData = !!(name || standort || alter || status || workModel || gehalt);
+
+  return { name, standort, alter, status, workModel, gehalt, hasAnyData };
+}, [globalProfile, user]);
+
+// Real analysis: server data + global profile (persisted across chats)
+const activeAnalysis = useMemo((): AnalysisState => {
+  const interview = aiData?.interview;
+  const enrichment = interview?.enrichment as Record<string, any> | undefined;
+
+  // Merge: server directions/strengths + global profile accumulated data
+  const globalGoals = (globalProfile.goal || []) as string[];
+  const globalLikes = (globalProfile.likes || []) as string[];
+  const globalEnergy = (globalProfile.energySources || []) as string[];
+  const globalStress = (globalProfile.stressTriggers || []) as string[];
+  const globalContradictions = (globalProfile.contradictions || []) as string[];
+
+  // Directions: server current + global accumulated (deduplicated)
+  const serverDirections = interview?.directions || [];
+  const allDirections = [...new Set([...serverDirections, ...globalGoals])].slice(0, 6);
+
+  // Strengths: server current + global likes (only real ones, no placeholders)
+  const serverStrengths = interview?.strengths || [];
+  const allStrengths = [...new Set([...serverStrengths, ...globalLikes])].slice(0, 6);
+
+  // If no server data AND no global data, return empty
+  if (!interview && allDirections.length === 0 && allStrengths.length === 0) {
+    return initialAnalysis;
+  }
+
+  const stageMap: Record<string, string> = {
+    discovery: "Profil wird aufgebaut",
+    analysis: "Analyse abgeschlossen",
+    early_match: "Erste Richtung erkannt",
+    matching: "Matching aktiv",
+  };
+
+  // Title from directions
+  const dirLabel = allDirections.slice(0, 2).join(" / ");
+  const title = dirLabel || (interview ? stageMap[interview.stage] || "" : "");
+
+  // Fit score from profile completeness
+  const profileFields = ["background", "likes", "dislikes", "workStyle", "constraints", "goal"];
+  const filledCount = profileFields.filter((f) => {
+    const v = globalProfile[f];
+    return v !== null && v !== undefined && (!Array.isArray(v) || v.length > 0);
+  }).length;
+  const completeness = filledCount / profileFields.length;
+  const depth = interview?.conversationDepth || 0;
+  const hasDirection = allDirections.length > 0;
+  const hasStrengths = allStrengths.length > 0;
+  const missingCount = profileFields.length - filledCount;
+
+  const fitBase = completeness * 50;
+  const fitDirection = hasDirection ? 20 : 0;
+  const fitDepth = Math.min(15, depth * 2.5);
+  const fitConsistency = hasStrengths && hasDirection && missingCount <= 2 ? 9 : 0;
+  const fitScore = (filledCount === 0 && depth === 0) ? 0
+    : Math.min(94, Math.round(fitBase + fitDirection + fitDepth + fitConsistency));
+
+  // Summary from server + global enrichment
+  const summaryParts: string[] = [];
+  if (interview?.summary) summaryParts.push(interview.summary);
+  const energy = enrichment?.energySources?.length > 0 ? enrichment.energySources : globalEnergy;
+  const stress = enrichment?.stressTriggers?.length > 0 ? enrichment.stressTriggers : globalStress;
+  if (energy.length > 0) summaryParts.push(`Energie: ${energy.slice(0, 3).join(", ")}`);
+  if (stress.length > 0) summaryParts.push(`Stress: ${stress.slice(0, 2).join(", ")}`);
+
+  const allContras = [...new Set([...(enrichment?.contradictions || []), ...globalContradictions])];
+  if (allContras.length > 0) {
+    const contraMap: Record<string, string> = {
+      wants_freedom_but_needs_security: "Du willst Freiheit, suchst aber gleichzeitig Sicherheit.",
+      says_creative_but_structured: "Du sagst kreativ, zeigst aber strukturiertes Denken.",
+      says_team_but_signals_independence: "Du nennst Team, zeigst aber Eigenständigkeit.",
+    };
+    for (const c of allContras) {
+      if (contraMap[c]) summaryParts.push(`⚡ ${contraMap[c]}`);
+    }
+  }
+
+  // Profile stage
+  const profileStage = interview ? (stageMap[interview.stage] || "") : (filledCount > 0 ? "Profil gespeichert" : "");
+
+  // Gaps from actual missing global fields
+  const gapMap: Record<string, string> = {
+    background: "Beruflicher Hintergrund",
+    likes: "Was dir Energie gibt",
+    dislikes: "Was dich stört",
+    workStyle: "Arbeitsstil",
+    constraints: "Rahmenbedingungen",
+    goal: "Zielrichtung",
+  };
+  const skillGaps = profileFields
+    .filter((f) => {
+      const v = globalProfile[f];
+      return v === null || v === undefined || (Array.isArray(v) && v.length === 0);
+    })
+    .map((f) => gapMap[f] || f);
+
+  // Next questions from real gaps
+  const nextQuestions: string[] = [];
+  if (interview?.nextQuestion) nextQuestions.push(interview.nextQuestion);
+
+  return {
+    title,
+    fitScore,
+    summary: summaryParts.join("\n"),
+    profileStage,
+    strengths: allStrengths,
+    directions: allDirections,
+    skillGaps,
+    nextQuestions,
+  };
+}, [aiData, globalProfile]);
 
 const profileProgress = useMemo(() => {
-const userCount = messages.filter((m) => m.role === "user").length;
-const inputBoost = Math.min(12, Math.floor(input.trim().length / 15));
-return Math.min(94, 22 + userCount * 11 + inputBoost);
-}, [messages, input]);
+  // Count filled fields from global profile (persists across chats)
+  const profileFields = ["background", "likes", "dislikes", "workStyle", "constraints", "goal"];
+  const filledCount = profileFields.filter((f) => {
+    const v = globalProfile[f];
+    return v !== null && v !== undefined && (!Array.isArray(v) || v.length > 0);
+  }).length;
+  if (filledCount === 0) return 0;
+  const fieldProgress = (filledCount / profileFields.length) * 84;
+  const depth = aiData?.interview?.conversationDepth || 0;
+  const depthBonus = Math.min(10, depth * 2);
+  const directionBonus = (globalProfile.goal?.length || 0) > 0 ? 6 : 0;
+  return Math.min(100, Math.round(fieldProgress + depthBonus + directionBonus));
+}, [globalProfile, aiData]);
 
 const liveJobMatches = useMemo<JobPreview[]>(() => {
 const lower = (input || conversationText).toLowerCase();
@@ -546,7 +867,7 @@ const dynamicJobMatches = useMemo<JobPreview[]>(() => {
 }, [aiData, liveJobMatches]);
 
 const effectiveJobs: JobPreview[] =
-  aiData?.meta?.usedRealJobs && aiData?.jobs?.length
+  aiData?.jobs && aiData.jobs.length > 0
     ? aiData.jobs.map((job: any) => ({
         id: job.id,
         title: job.title,
@@ -702,6 +1023,41 @@ useEffect(() => {
 
 }, [typing, messages]);
 
+// --- PERSISTENCE: save to localStorage on every message change ---
+useEffect(() => {
+  // Only save after user has interacted (hydrated) and there's real content
+  if (!hydrated.current) return;
+  const hasUserMessage = messages.some((m) => m.role === "user");
+  if (!hasUserMessage) return;
+
+  const convs = loadConversations();
+  const idx = convs.findIndex((c) => c.id === conversationId);
+  const now = new Date().toISOString();
+  const title = generateConversationTitle(messages);
+
+  if (idx >= 0) {
+    convs[idx] = { ...convs[idx], messages, title, updatedAt: now };
+  } else {
+    convs.push({ id: conversationId, title, messages, createdAt: now, updatedAt: now });
+  }
+
+  try {
+    localStorage.setItem(CONV_STORAGE_KEY, JSON.stringify(convs));
+    localStorage.setItem(ACTIVE_CONV_KEY, conversationId);
+  } catch (e) {
+    console.error("Failed to save conversation:", e);
+  }
+}, [messages, conversationId]);
+
+// Persist profile data when Nina sends enrichment/profile info
+useEffect(() => {
+  if (!aiData?.interview?.profile) return;
+  saveStoredProfile(aiData.interview.profile);
+  if (aiData.interview.enrichment) {
+    saveStoredProfile(aiData.interview.enrichment);
+  }
+}, [aiData]);
+
 
 useEffect(() => {
 const userCount = messages.filter((m) => m.role === "user").length;
@@ -756,42 +1112,14 @@ el.style.height = "0px";
 el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
 }, [input]);
 
-useEffect(() => {
-  const seen = localStorage.getItem("nina_seen_before");
-
-  if (seen === "true") {
-    setHasSeenNinaBefore(true);
-  } else {
-    localStorage.setItem("nina_seen_before", "true");
-    setHasSeenNinaBefore(false);
-  }
-}, []);
-
-useEffect(() => {
-  const firstMessage: Message = {
-    id: "1",
-    role: "assistant",
-    text: hasSeenNinaBefore
-      ? `Schön, dich wiederzusehen${user?.firstName ? `, ${user.firstName}` : ""}.
-
-Lass uns da weitermachen, wo wir aufgehört haben.
-
-Woran willst du heute arbeiten — eher Richtung, passende Jobs oder deine nächsten besten Chancen?`
-      : `Hallo${user?.firstName ? ` ${user.firstName}` : ""}, ich bin Nina.
-
-Jetzt lernen wir uns erstmal richtig kennen.
-
-Erzähl mir kurz, wie deine bisherigen Erfahrungen waren — was dir daran gefallen hat und was eher nicht.
-
-Dann finden wir gemeinsam heraus, wo deine stärksten Chancen wirklich liegen.`,
-  };
-
-  setMessages([firstMessage]);
-}, [hasSeenNinaBefore, user?.firstName]);
+// Welcome message is now built synchronously in useState initializer — no effect needed
 
 async function handleSend(customText?: string) {
   const value = (customText ?? input).trim();
   if (!value || typing) return;
+
+  // Mark hydrated on first real user interaction — enables persistence saves
+  hydrated.current = true;
 
   const userMessage: Message = {
     id: crypto.randomUUID(),
@@ -819,25 +1147,9 @@ const data = await sendChatMessage(value, {
   },
 });
 
-    let realJobs: any[] = [];
+    // Job searching is handled by the chat backend — no separate client-side search needed
 
-    if (
-      value.toLowerCase().includes("job") ||
-      value.toLowerCase().includes("jobs") ||
-      value.toLowerCase().includes("stelle") ||
-      value.toLowerCase().includes("stellen") ||
-      value.toLowerCase().includes("jobsuche") ||
-      value.toLowerCase().includes("such") ||
-      value.toLowerCase().includes("find")
-    ) {
-      try {
-        const jobRes = await searchJobs(value);
-        realJobs = jobRes.jobs || [];
-      } catch (jobError) {
-        console.error("Job search error:", jobError);
-      }
-    }
-
+   console.log("📦 CHAT RESPONSE:", { mode: data.meta?.mode, usedRealJobs: data.meta?.usedRealJobs, jobCount: data.jobs?.length, confidence: data.meta?.matchConfidence });
    setAiData({
   quickReplies: data.quickReplies || [],
   jobs: data.jobs || [],
@@ -857,12 +1169,20 @@ const data = await sendChatMessage(value, {
 
     setMessages((prev) => [...prev, reply]);
 
-    if (data.meta?.usedRealJobs && data.jobs && data.jobs.length > 0) {
-  setShowJobPanel(true);
-  setCurrentJobIndex(0);
-} else {
-  setShowJobPanel(false);
-}
+    const hasJobs = data.jobs && data.jobs.length > 0;
+    const isJobMode = data.meta?.mode === "early_match" || data.meta?.mode === "matching";
+    console.log("📊 JOB CHECK:", { mode: data.meta?.mode, hasJobs, usedRealJobs: data.meta?.usedRealJobs, jobCount: data.jobs?.length });
+    if (hasJobs) {
+      console.log("✅ SHOWING JOBS:", data.jobs.length);
+      setShowJobPanel(true);
+      setCurrentJobIndex(0);
+    } else if (isJobMode) {
+      // Mode is job-related but no jobs found — show panel with no-results state
+      console.log("⚠️ JOB MODE BUT NO RESULTS");
+      setShowJobPanel(true);
+    } else {
+      setShowJobPanel(false);
+    }
   } catch {
     const errorReply: Message = {
       id: crypto.randomUUID(),
@@ -938,101 +1258,91 @@ NINA SESSION
 
 <section style={workspace}>
 <aside style={leftSidebar}>
-<div style={sidebarCard}>
-<div style={sidebarEyebrow}>RECENT</div>
-<div style={sidebarTitle}>Letzte Gespräche</div>
-<div style={sidebarText}>
-Setze frühere Sessions fort oder starte direkt eine neue Richtung.
-</div>
+{(() => {
+  const allConvs = loadConversations()
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+    .slice(0, 4);
+  return (
+    <div style={sidebarCard}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+        <div>
+          <div style={sidebarEyebrow}>RECENT</div>
+          <div style={sidebarTitle}>Letzte Gespräche</div>
+        </div>
+        <button
+          type="button"
+          onClick={() => startNewConversation()}
+          style={{ background: "rgba(74, 124, 255, 0.12)", border: "1px solid rgba(74, 124, 255, 0.2)", borderRadius: "10px", padding: "6px 12px", color: "rgba(255,255,255,0.8)", cursor: "pointer", fontSize: "12px", fontWeight: 500 }}
+        >
+          + Neu
+        </button>
+      </div>
+      <div style={recentList}>
+        {allConvs.length === 0 ? (
+          <div style={{ color: "rgba(255,255,255,0.3)", fontSize: "13px", padding: "8px 0" }}>Noch keine Gespräche</div>
+        ) : allConvs.map((conv) => (
+          <button
+            key={conv.id}
+            type="button"
+            style={{
+              ...recentItem,
+              ...(conv.id === conversationId ? {
+                border: "1px solid rgba(74, 124, 255, 0.25)",
+                background: "rgba(74, 124, 255, 0.06)",
+                boxShadow: "0 0 12px rgba(74, 124, 255, 0.08), inset 0 1px 0 rgba(74, 124, 255, 0.1)",
+              } : {}),
+            }}
+            onClick={() => switchConversation(conv.id)}
+          >
+            <div style={recentTopRow}>
+              <div style={recentTitle}>{conv.title}</div>
+              <div style={recentTime}>{formatTimeAgo(conv.updatedAt)}</div>
+            </div>
+            <div style={recentSubtitle}>{conv.messages.length} Nachrichten</div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+})()}
 
-<div style={recentList}>
-{recentChats.map((chat) => (
-<button
-key={chat.id}
-type="button"
-style={recentItem}
-onClick={() => navigate("/chat")}
->
-<div style={recentTopRow}>
-<div style={recentTitle}>{chat.title}</div>
-<div style={recentTime}>{chat.time}</div>
-</div>
-<div style={recentSubtitle}>{chat.subtitle}</div>
-</button>
-))}
-</div>
-</div>
-
-<button
-type="button"
-onClick={() => setShowJobPanel((prev) => !prev)}
-style={showJobsButton}
->
-<span style={showJobsButtonDot} />
-Zeig mir Jobs an
-</button>
+{/* Job panel is now driven by Nina's conversation flow */}
 
 <div style={sidebarCard}>
   <div style={sidebarEyebrow}>APPLICATION HUB</div>
-  <div style={sidebarTitle}>Bewerbung bereit</div>
+  <div style={sidebarTitle}>Bewerbung & nächste Schritte</div>
 
   <div style={sidebarText}>
-    Nina hat deine Bewerbung vorbereitet. Öffne einzelne Bereiche oder geh direkt in den Application Hub.
+    Hier unterstützt dich Nina später bei Bewerbungen, Unterlagen und nächsten Schritten.
   </div>
 
-  <div style={applicationHubGrid}>
-    <button
-      type="button"
-      style={applicationHubTile}
-      onClick={() => navigate("/application-hub")}
-    >
-      <div style={applicationHubTileEyebrow}>01 · LEBENSLAUF</div>
-      <div style={applicationHubTileTitle}>Optimierter CV</div>
-    </button>
-
-    <button
-      type="button"
-      style={applicationHubTile}
-      onClick={() => navigate("/application-hub")}
-    >
-      <div style={applicationHubTileEyebrow}>02 · ANSCHREIBEN</div>
-      <div style={applicationHubTileTitle}>Bewerbungsanschreiben</div>
-    </button>
-
-    <button
-      type="button"
-      style={applicationHubTile}
-      onClick={() => navigate("/application-hub")}
-    >
-      <div style={applicationHubTileEyebrow}>03 · PROFIL</div>
-      <div style={applicationHubTileTitle}>Profilzusammenfassung</div>
-    </button>
-
-    <button
-      type="button"
-      style={applicationHubTile}
-      onClick={() => navigate("/application-hub")}
-    >
-      <div style={applicationHubTileEyebrow}>04 · INTERVIEW</div>
-      <div style={applicationHubTileTitle}>Interview Vorbereitung</div>
-    </button>
-
-    <button
-      type="button"
-      style={applicationHubTile}
-      onClick={() => navigate("/application-hub")}
-    >
-      <div style={applicationHubTileEyebrow}>05 · BEWERBUNG</div>
-      <div style={applicationHubTileTitle}>Komplette Bewerbung</div>
-    </button>
-  </div>
+  {appHubExpanded && (
+    <div style={applicationHubGrid}>
+      <button type="button" style={applicationHubTile} onClick={() => navigate("/application-hub")}>
+        <div style={applicationHubTileEyebrow}>01 · LEBENSLAUF</div>
+        <div style={applicationHubTileTitle}>Optimierter CV</div>
+      </button>
+      <button type="button" style={applicationHubTile} onClick={() => navigate("/application-hub")}>
+        <div style={applicationHubTileEyebrow}>02 · ANSCHREIBEN</div>
+        <div style={applicationHubTileTitle}>Bewerbungsanschreiben</div>
+      </button>
+      <button type="button" style={applicationHubTile} onClick={() => navigate("/application-hub")}>
+        <div style={applicationHubTileEyebrow}>03 · PROFIL</div>
+        <div style={applicationHubTileTitle}>Profilzusammenfassung</div>
+      </button>
+      <button type="button" style={applicationHubTile} onClick={() => navigate("/application-hub")}>
+        <div style={applicationHubTileEyebrow}>04 · INTERVIEW</div>
+        <div style={applicationHubTileTitle}>Interview Vorbereitung</div>
+      </button>
+    </div>
+  )}
 
   <button
     type="button"
     style={openApplicationHubButton}
-    onClick={() => navigate("/application-hub")}
+    onClick={() => setAppHubExpanded((prev) => !prev)}
   >
-    Application Hub betreten
+    {appHubExpanded ? "Einklappen" : "Erstelle mir etwas"}
   </button>
 </div>
 
@@ -1085,7 +1395,7 @@ Profil öffnen
 <div style={chatHeader}>
 <div style={chatHeaderLeft}>
 <div style={chatCoreMiniWrap}>
-<ChatNovaCoreMini size={34} />
+<ChatNovaCoreMini size={28} />
 </div>
 
 <div>
@@ -1099,7 +1409,13 @@ Profil öffnen
 <MetaPill label="Status" value={typing ? "Analysiert" : "Bereit"} />
 </div>
 </div>
-{!isPremium ? (
+{isPremium ? (
+  <div style={premiumInlineBannerActive}>
+    <div style={premiumInlineText}>
+      Du nutzt Premium — alle Analysen, Job-Matches und Bewerbungsmodule sind freigeschaltet.
+    </div>
+  </div>
+) : (
   <div style={premiumInlineBanner}>
     <div style={premiumInlineText}>
       Premium öffnet tiefere Analysen, mehr Job-Matches und alle
@@ -1114,7 +1430,7 @@ Profil öffnen
       Premium ansehen
     </button>
   </div>
-) : null}
+)}
 
 
 <div style={messagesScroller}>
@@ -1173,8 +1489,10 @@ onClick={() => handleSend(reply)}
 <div style={jobCarouselEyebrow}>LIVE JOB MATCHES</div>
 <div style={jobCarouselTitle}>
   {effectiveJobs.length > 0
-    ? "Nina hat passende Chancen für dich gefunden"
-    : "Nina analysiert gerade deine Richtung und filtert passende Jobs"}
+    ? (aiData?.meta?.matchConfidence === "early"
+      ? "Das hab ich bisher für dich gefunden."
+      : "Das sind gerade die stärksten Treffer.")
+    : "Nina filtert gerade passende Jobs"}
 </div>
 </div>
 
@@ -1198,14 +1516,22 @@ gridColumn: "1 / -1",
 }}
 >
 <div>
-<div style={jobCarouselEyebrow}>NOCH KEINE JOBS</div>
+<div style={jobCarouselEyebrow}>
+  {aiData?.meta?.mode === "early_match" || aiData?.meta?.mode === "matching" ? "KEINE TREFFER" : "NOCH KEINE JOBS"}
+</div>
 <div style={{ ...jobCarouselTitle, marginBottom: "12px" }}>
-Nina sucht dir echte Stellen nach dem Interview
+  {aiData?.meta?.mode === "early_match"
+    ? "Leider gerade keine passenden Jobs gefunden"
+    : aiData?.meta?.mode === "matching"
+    ? "Keine exakten Treffer für dein Profil"
+    : "Nina sucht dir echte Stellen nach dem Interview"}
 </div>
 <div style={jobSectionText}>
-Aktuell ist Nina noch in der Analysephase. Sobald deine Richtung,
-Erfahrung und Präferenzen klar genug sind, zeigt sie dir hier
-passende echte Jobs statt Demo-Vorschläge.
+  {aiData?.meta?.mode === "early_match"
+    ? "Schreib weiter mit Nina — je mehr sie über dich weiß, desto besser werden die Ergebnisse."
+    : aiData?.meta?.mode === "matching"
+    ? "Dein Profil ist spezieller als das aktuelle Angebot. Nina kann dir alternative Wege zeigen."
+    : "Aktuell ist Nina noch in der Analysephase. Sobald deine Richtung, Erfahrung und Präferenzen klar genug sind, zeigt sie dir hier passende echte Jobs."}
 </div>
 </div>
 </div>
@@ -1388,9 +1714,15 @@ disabled={currentJobIndex === effectiveJobs.length - 1}
       }
     }}
     placeholder={
-  hasSeenNinaBefore
-    ? "Schön, dass du wieder da bist — woran wollen wir heute weiterarbeiten?"
-    : "Jetzt lernen wir uns erstmal kurz kennen — was hast du bisher gemacht und wie hat sich das für dich angefühlt?"
+  aiData?.meta?.mode === "early_match"
+    ? "Nicht zufrieden? Schreib weiter mit Nina, damit ich gezielter filtern kann."
+    : aiData?.meta?.mode === "matching"
+    ? "Sag mir, was dich stört oder was ich noch stärker beachten soll."
+    : effectiveJobs.length > 0
+    ? "Sag mir einfach, was dich stört, dann filtere ich neu."
+    : hasSeenNinaBefore
+    ? "Woran wollen wir heute weiterarbeiten?"
+    : "Erzähl Nina kurz, was dir wichtig ist..."
 }
     rows={1}
     style={textarea}
@@ -1406,104 +1738,176 @@ disabled={currentJobIndex === effectiveJobs.length - 1}
 <aside style={analysisShell}>
 <div style={analysisGlow} />
 
+{/* ── HEADER ── */}
 <div style={analysisTopBar}>
 <div style={analysisEyebrow}>LIVE ANALYSE</div>
 <div style={analysisLivePill}>
 <span style={analysisLiveDot} />
-Echtzeit
+{profileProgress >= 80 ? "Bereit" : "Echtzeit"}
 </div>
 </div>
 
-<div style={analysisHeadline}>{activeAnalysis.title}</div>
+{/* ── LEVEL 1: DIRECTION + FIT ── */}
+{activeAnalysis.title ? (
+  <div className="analysis-reveal" style={analysisHeadline}>{activeAnalysis.title}</div>
+) : (
+  <div style={{ ...analysisHeadline, color: "rgba(255,255,255,0.3)" }}>Warte auf Input</div>
+)}
 
-<div style={analysisHeroCard}>
-<AnalysisCoreFit value={activeAnalysis.fitScore} />
+{activeAnalysis.fitScore > 0 ? (
+  <div className="analysis-reveal" style={analysisHeroCard}>
+    <AnalysisCoreFit value={activeAnalysis.fitScore} />
+    <div>
+      <div style={analysisFeatureTitle}>Karriere Fit</div>
+      <div style={analysisFeatureText}>{activeAnalysis.summary || "Nina verarbeitet..."}</div>
+    </div>
+  </div>
+) : (
+  <div style={{ ...analysisFeatureText, marginBottom: "14px", color: "rgba(255,255,255,0.32)" }}>
+    Karriere Fit erscheint nach ersten Signalen.
+  </div>
+)}
 
-<div>
-<div style={analysisFeatureTitle}>Karriere Fit</div>
-<div style={analysisFeatureText}>{activeAnalysis.summary}</div>
-</div>
-</div>
+{/* ── LEVEL 2: STECKBRIEF + STATUS ── */}
+{steckbrief.hasAnyData ? (
+  <div className="analysis-reveal" style={steckbriefCard}>
+    <div style={steckbriefTitle}>STECKBRIEF</div>
+    {steckbrief.name && <div style={steckbriefRow}><span style={steckbriefLabel}>Name</span><span style={steckbriefValue}>{steckbrief.name}</span></div>}
+    {steckbrief.standort && <div style={steckbriefRow}><span style={steckbriefLabel}>Standort</span><span style={steckbriefValue}>{steckbrief.standort}</span></div>}
+    {steckbrief.alter && <div style={steckbriefRow}><span style={steckbriefLabel}>Alter</span><span style={steckbriefValue}>{steckbrief.alter}</span></div>}
+    {steckbrief.status && <div style={steckbriefRow}><span style={steckbriefLabel}>Status</span><span style={steckbriefValue}>{steckbrief.status}</span></div>}
+    {steckbrief.workModel && <div style={steckbriefRow}><span style={steckbriefLabel}>Modell</span><span style={steckbriefValue}>{steckbrief.workModel}</span></div>}
+    {steckbrief.gehalt && <div style={steckbriefRow}><span style={steckbriefLabel}>Gehalt</span><span style={steckbriefValue}>{steckbrief.gehalt}</span></div>}
+  </div>
+) : null}
 
-<div style={liveStatusPanel}>
-<div style={liveStatusTopRow}>
-<div style={liveStatusEyebrow}>NINA STATUS</div>
-<div style={liveStatusBadge}>
-{liveAnalysisStep === 0 && "Bereit"}
-{liveAnalysisStep === 1 && "Erfasst"}
-{liveAnalysisStep === 2 && "Analysiert"}
-{liveAnalysisStep === 3 && "Verdichtet"}
-{liveAnalysisStep >= 4 && "Aktualisiert"}
-</div>
-</div>
+{(() => {
+  const interview = aiData?.interview;
+  const enrichment = interview?.enrichment as Record<string, any> | undefined;
+  const stage = interview?.stage || "idle";
+  const depth = interview?.conversationDepth || 0;
+  const hasDirections = activeAnalysis.directions.length > 0;
+  const missingCount = activeAnalysis.skillGaps.length;
+  const contradictions = [...new Set([...(enrichment?.contradictions || []), ...((globalProfile.contradictions || []) as string[])])];
 
-<div style={liveStatusText}>
-{liveAnalysisStep === 0 &&
-"Nina wartet auf neue Signale und ist bereit für deine nächste Eingabe."}
-{liveAnalysisStep === 1 &&
-"Nina erfasst gerade neue Hinweise aus deiner Nachricht und priorisiert erste Muster."}
-{liveAnalysisStep === 2 &&
-"Nina analysiert aktuell Richtung, Stärken und mögliche Karriere-Signale."}
-{liveAnalysisStep === 3 &&
-"Nina verdichtet Chancen, Profilhinweise und offene Fragen in Echtzeit."}
-{liveAnalysisStep >= 4 &&
-"Analyse wurde aktualisiert. Deine Richtung wird jetzt klarer, strukturierter und besser bewertbar."}
-</div>
+  // Status badge
+  const badge = liveAnalysisStep > 0 && liveAnalysisStep < 4 ? "Denkt..."
+    : stage === "matching" ? "Matching"
+    : stage === "analysis" ? "Analyse"
+    : hasDirections ? "Richtung klar"
+    : depth > 0 ? "Discovery"
+    : "Start";
 
-<div style={liveSignalRow}>
-<div style={liveSignalCard}>
-<div style={liveSignalLabel}>Input</div>
-<div style={liveSignalValue}>
-{liveAnalysisStep >= 1 ? "Erkannt" : "Wartet"}
-</div>
-</div>
+  // Status text — always contextual, never generic
+  let statusText: string;
+  if (liveAnalysisStep > 0 && liveAnalysisStep < 4) {
+    statusText = "Neue Signale werden verarbeitet...";
+  } else if (depth === 0) {
+    statusText = "Warte auf ersten Input.";
+  } else if (hasDirections && missingCount <= 1) {
+    statusText = `Profil fast vollständig. Fokus: ${interview!.directions!.slice(0, 2).join(" + ")}.`;
+  } else if (hasDirections && missingCount <= 3) {
+    statusText = `Richtung erkannt. Noch ${missingCount} offene Felder.`;
+  } else if (hasDirections) {
+    statusText = `Erste Muster erkannt. ${missingCount} Felder offen.`;
+  } else {
+    statusText = `${depth} Nachrichten verarbeitet. Nina sucht Muster.`;
+  }
 
-<div style={liveSignalCard}>
-<div style={liveSignalLabel}>Profil</div>
-<div style={liveSignalValue}>
-{liveAnalysisStep >= 3 ? "Wird geschärft" : "Vorbereitung"}
-</div>
-</div>
+  // Signal cards
+  const energyLabel = enrichment?.energySources?.length > 0
+    ? enrichment.energySources[0] : (depth > 0 ? "–" : "–");
+  const decisionLabel = enrichment?.decisionType
+    ? (enrichment.decisionType === "analytical" ? "Analytisch" : "Intuitiv")
+    : (depth > 0 ? "–" : "–");
 
-<div style={liveSignalCard}>
-<div style={liveSignalLabel}>Bewerbung</div>
-<div style={liveSignalValue}>
-{liveAnalysisStep >= 4 ? "Vorbereitet" : "Wartet"}
-</div>
-</div>
-</div>
-</div>
+  // Contradiction map
+  const contraMap: Record<string, string> = {
+    wants_freedom_but_needs_security: "Freiheit vs. Sicherheit",
+    says_creative_but_structured: "Kreativ vs. Strukturiert",
+    says_team_but_signals_independence: "Team vs. Eigenständigkeit",
+  };
 
-<div style={analysisUpdateNote}>
-<span style={analysisUpdatePulse} />
-Analyse aktualisiert sich live mit jeder Nachricht
-</div>
+  return (
+    <>
+      <div style={liveStatusPanel}>
+        <div style={liveStatusTopRow}>
+          <div style={liveStatusEyebrow}>NINA STATUS</div>
+          <div style={liveStatusBadge}>{badge}</div>
+        </div>
+        <div style={liveStatusText}>{statusText}</div>
+        <div style={liveSignalRow}>
+          <div style={liveSignalCard}>
+            <div style={liveSignalLabel}>Energie</div>
+            <div style={liveSignalValue}>{energyLabel}</div>
+          </div>
+          <div style={liveSignalCard}>
+            <div style={liveSignalLabel}>Denktyp</div>
+            <div style={liveSignalValue}>{decisionLabel}</div>
+          </div>
+          <div style={liveSignalCard}>
+            <div style={liveSignalLabel}>Tiefe</div>
+            <div style={liveSignalValue}>{depth > 0 ? `${depth}` : "–"}</div>
+          </div>
+        </div>
+      </div>
 
-<AnalysisSection title="PROFILE STAGE">
-<SingleInfo value={activeAnalysis.profileStage} />
-</AnalysisSection>
+      {contradictions.length > 0 ? (
+        <div className="analysis-reveal" style={contradictionPanel}>
+          <div style={contradictionTitle}>ERWARTUNG VS REALITÄT</div>
+          {contradictions.map((c: string) => (
+            <div key={c} style={contradictionItem}>{contraMap[c] || c}</div>
+          ))}
+        </div>
+      ) : null}
 
-<AnalysisSection title="STÄRKSTE RICHTUNGEN">
-<ChipGrid items={activeAnalysis.directions} />
-</AnalysisSection>
+      <div style={analysisUpdateNote}>
+        <span style={analysisUpdatePulse} />
+        {depth > 0 ? `${depth} Signale verarbeitet` : "Warte auf ersten Input"}
+      </div>
+    </>
+  );
+})()}
 
-<AnalysisSection title="STÄRKEN">
-<ChipGrid items={activeAnalysis.strengths} />
-</AnalysisSection>
+{/* ── LEVEL 3: SECTIONS (progressive reveal) ── */}
+{activeAnalysis.directions.length > 0 ? (
+  <div className="analysis-reveal">
+    <AnalysisSection title="RICHTUNG">
+      <ChipGrid items={activeAnalysis.directions} />
+    </AnalysisSection>
+  </div>
+) : null}
 
-<AnalysisSection title="OFFENE LÜCKEN">
-<ChipGrid items={activeAnalysis.skillGaps} />
-</AnalysisSection>
+{activeAnalysis.strengths.length > 0 ? (
+  <div className="analysis-reveal">
+    <AnalysisSection title="STÄRKEN">
+      <ChipGrid items={activeAnalysis.strengths} />
+    </AnalysisSection>
+  </div>
+) : null}
 
-<AnalysisSection title="NÄCHSTE FRAGEN">
-<QuestionStack items={activeAnalysis.nextQuestions} />
-</AnalysisSection>
+{activeAnalysis.skillGaps.length > 0 ? (
+  <div className="analysis-reveal">
+    <AnalysisSection title="OFFENE LÜCKEN">
+      <ChipGrid items={activeAnalysis.skillGaps} />
+    </AnalysisSection>
+  </div>
+) : null}
 
+{activeAnalysis.nextQuestions.length > 0 ? (
+  <div className="analysis-reveal">
+    <AnalysisSection title="NÄCHSTE FRAGEN">
+      <QuestionStack items={activeAnalysis.nextQuestions} />
+    </AnalysisSection>
+  </div>
+) : null}
+
+{/* ── PROGRESS BAR (always visible) ── */}
 <AnalysisSection title="PROFIL AUFBAU">
 <div style={progressTrack}>
-<div style={{ ...progressFill, width: `${livePulseValue}%` }} />
+<div style={{ ...progressFill, width: `${profileProgress}%` }} />
 </div>
-<div style={progressText}>{livePulseValue}% aufgebaut</div>
+<div style={progressText}>{profileProgress}% aufgebaut</div>
 </AnalysisSection>
 </aside>
 </section>
@@ -1548,6 +1952,20 @@ Analyse aktualisiert sich live mit jeder Nachricht
 50% { opacity: 1; transform: scale(1.08); }
 }
 
+@keyframes sectionReveal {
+0% { opacity: 0; transform: translateY(8px); }
+100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes contradictionPulse {
+0%, 100% { border-color: rgba(255,180,100,0.12); }
+50% { border-color: rgba(255,180,100,0.25); }
+}
+
+.analysis-reveal {
+animation: sectionReveal 0.4s ease-out both;
+}
+
 textarea::placeholder {
 color: rgba(255,255,255,0.45);
 font-weight: 400;
@@ -1580,22 +1998,25 @@ function AnalysisCoreFit({ value }: { value: number }) {
 }
 
 
-function ChatNovaCoreMini({ size = 100 }: { size?: number }) {
+function ChatNovaCoreMini({ size = 112 }: { size?: number }) {
+  // Matches Detail Page core exactly (112px base)
+  const scale = size / 112;
   return (
     <div
       style={{
-        ...novaCoreWrap,
+        position: "relative",
         width: `${size}px`,
         height: `${size}px`,
+        display: "grid",
+        placeItems: "center",
       }}
     >
-      <div style={novaCoreGlow} />
-      <div style={novaRingA} />
-      <div style={novaRingB} />
-      <div style={novaRingC} />
-      <div style={novaArcA} />
-      <div style={novaArcB} />
-      <div style={novaCoreDot} />
+      <div style={{ position: "absolute", width: `${170 * scale}px`, height: `${170 * scale}px`, borderRadius: "50%", background: "radial-gradient(circle, rgba(84,122,255,0.18), transparent 68%)", filter: "blur(10px)", animation: "novaRingPulse 5s ease-in-out infinite" }} />
+      <div style={{ position: "absolute", width: `${112 * scale}px`, height: `${112 * scale}px`, borderRadius: "50%", border: "1px solid rgba(146,178,255,0.14)", animation: "novaRingPulse 5s ease-in-out infinite" }} />
+      <div style={{ position: "absolute", width: `${78 * scale}px`, height: `${78 * scale}px`, borderRadius: "50%", border: "1px solid rgba(146,178,255,0.10)", animation: "novaRingPulse 5s ease-in-out infinite", animationDelay: "0.6s" }} />
+      <div style={{ position: "absolute", width: `${126 * scale}px`, height: `${126 * scale}px`, borderRadius: "50%", borderTop: "1px solid rgba(124,164,255,0.18)", borderLeft: "1px solid rgba(124,164,255,0.04)", borderRight: "1px solid transparent", borderBottom: "1px solid transparent", transform: "rotate(18deg)", animation: "orbitSpin 14s linear infinite" }} />
+      <div style={{ position: "absolute", width: `${92 * scale}px`, height: `${92 * scale}px`, borderRadius: "50%", borderRight: "1px solid rgba(160,194,255,0.16)", borderBottom: "1px solid rgba(160,194,255,0.05)", borderTop: "1px solid transparent", borderLeft: "1px solid transparent", transform: "rotate(-26deg)", animation: "orbitSpinReverse 10s linear infinite" }} />
+      <div style={{ position: "relative", zIndex: 4, width: `${32 * scale}px`, height: `${32 * scale}px`, borderRadius: "50%", background: "radial-gradient(circle at 30% 30%, #ffffff, #d6e5ff 34%, #88adff 68%, #4b72ff 100%)", boxShadow: "0 0 36px rgba(111,156,255,0.58), 0 0 84px rgba(111,156,255,0.18)", animation: "novaCoreFloat 5s ease-in-out infinite" }} />
     </div>
   );
 }
@@ -1689,131 +2110,7 @@ return (
 );
 }
 
-function buildAnalysis(text: string): AnalysisState {
-const lower = text.toLowerCase();
-
-let title = initialAnalysis.title;
-let fitScore = initialAnalysis.fitScore;
-let summary = initialAnalysis.summary;
-let profileStage = initialAnalysis.profileStage;
-
-const strengths = new Set<string>(["Motiviert"]);
-const directions = new Set<string>(["Orientierung", "Erstgespräch"]);
-const skillGaps = new Set<string>(["Ziel genauer formulieren"]);
-const nextQuestions = new Set<string>([
-"Was ist dein Zieljob?",
-"Welche Erfahrung bringst du mit?",
-]);
-
-if (lower.length > 20) {
-fitScore = Math.max(fitScore, 34);
-profileStage = "Frühe Struktur";
-}
-
-if (
-lower.includes("marketing") ||
-lower.includes("content") ||
-lower.includes("brand") ||
-lower.includes("social media")
-) {
-title = "Marketing";
-fitScore = Math.max(fitScore, 58);
-summary =
-"Nina erkennt aktuell die stärksten Signale in Richtung Marketing, Content, Brand oder Kommunikation.";
-directions.add("Marketing");
-directions.add("Content");
-directions.add("Brand");
-directions.add("Kommunikation");
-strengths.add("Kreativ");
-strengths.add("Kommunikativ");
-skillGaps.add("Tools benennen");
-skillGaps.add("Richtung schärfen");
-nextQuestions.add("Welche Marketing-Richtung interessiert dich am meisten?");
-profileStage = "Richtung stabilisiert";
-}
-
-if (
-lower.includes("vertrieb") ||
-lower.includes("sales") ||
-lower.includes("kunden") ||
-lower.includes("business development")
-) {
-title = "Vertrieb / Business Development";
-fitScore = Math.max(fitScore, 64);
-summary =
-"Nina erkennt kommunikative und zielorientierte Muster mit starker Tendenz zu Vertrieb oder Business Development.";
-directions.add("Vertrieb");
-directions.add("Business Development");
-directions.add("Kundenkontakt");
-strengths.add("Kommunikativ");
-strengths.add("Zielorientiert");
-skillGaps.add("Branchenfokus festlegen");
-nextQuestions.add("Hast du schon mit Kunden gearbeitet?");
-profileStage = "Richtung stabilisiert";
-}
-
-if (
-lower.includes("developer") ||
-lower.includes("frontend") ||
-lower.includes("backend") ||
-lower.includes("programmieren") ||
-lower.includes("react")
-) {
-title = "Development";
-fitScore = Math.max(fitScore, 68);
-summary =
-"Nina erkennt technisches Potenzial und eine klare Tendenz zu Entwicklung, digitalem Bauen und strukturiertem Problemlösen.";
-directions.add("Frontend");
-directions.add("Backend");
-directions.add("Development");
-strengths.add("Analytisch");
-strengths.add("Lernbereit");
-skillGaps.add("Tech Stack schärfen");
-nextQuestions.add("Welche Technologien beherrschst du schon?");
-profileStage = "Substanz erkannt";
-}
-
-if (
-lower.includes("design") ||
-lower.includes("ui") ||
-lower.includes("ux") ||
-lower.includes("kreativ")
-) {
-title = "Design / Creative";
-fitScore = Math.max(fitScore, 56);
-summary =
-"Nina erkennt visuelle und kreative Signale mit Potenzial in Design, UX oder digitaler Gestaltung.";
-directions.add("Design");
-directions.add("UX");
-directions.add("Creative");
-strengths.add("Kreativ");
-strengths.add("Visuelles Denken");
-skillGaps.add("Portfolio aufbauen");
-nextQuestions.add("Hast du schon Projekte oder Referenzen?");
-profileStage = "Frühe Spezialisierung";
-}
-
-if (
-lower.includes("ich habe") ||
-lower.includes("erfahrung") ||
-lower.includes("ich kann") ||
-lower.includes("gemacht")
-) {
-strengths.add("Reflektiert");
-fitScore = Math.min(86, fitScore + 5);
-}
-
-return {
-title,
-fitScore,
-summary,
-profileStage,
-strengths: Array.from(strengths).slice(0, 6),
-directions: Array.from(directions).slice(0, 6),
-skillGaps: Array.from(skillGaps).slice(0, 6),
-nextQuestions: Array.from(nextQuestions).slice(0, 4),
-};
-}
+// buildAnalysis removed — all analysis is now driven by server data (aiData.interview)
 
 const page: React.CSSProperties = {
 minHeight: "100vh",
@@ -1823,18 +2120,18 @@ color: "white",
 };
 
 const main: React.CSSProperties = {
-padding: "18px 26px 70px",
+padding: "18px 26px 50px",
 maxWidth: "1580px",
 margin: "0 auto",
 };
 
 const hero: React.CSSProperties = {
 display: "grid",
-gridTemplateColumns: "132px 1fr",
+gridTemplateColumns: "120px 1fr",
 alignItems: "center",
 gap: "22px",
 marginBottom: "22px",
-padding: "8px 6px 16px",
+padding: "8px 6px 8px",
 };
 
 const heroCoreWrap: React.CSSProperties = {
@@ -1877,13 +2174,13 @@ const applicationHubEntryTitle: React.CSSProperties = {
 const openApplicationHubButton: React.CSSProperties = {
   width: "100%",
   border: "none",
-  borderRadius: "18px",
-  padding: "14px 16px",
+  borderRadius: "14px",
+  padding: "13px 16px",
   background:
     "linear-gradient(135deg, rgba(121,154,255,0.96), rgba(75,109,241,0.82))",
   color: "white",
   cursor: "pointer",
-  fontSize: "14px",
+  fontSize: "13px",
   fontWeight: 700,
 };
 
@@ -1893,14 +2190,14 @@ const heroEyebrow: React.CSSProperties = {
 display: "inline-flex",
 alignItems: "center",
 gap: "8px",
-padding: "8px 14px",
+padding: "7px 15px",
 borderRadius: "999px",
 border: "1px solid rgba(255,255,255,0.08)",
 background: "rgba(255,255,255,0.03)",
-color: "rgba(255,255,255,0.78)",
+color: "rgba(160,188,255,0.86)",
 fontSize: "12px",
-letterSpacing: "0.08em",
-marginBottom: "12px",
+letterSpacing: "0.10em",
+marginBottom: "10px",
 };
 
 const heroEyebrowDot: React.CSSProperties = {
@@ -1908,7 +2205,7 @@ width: "7px",
 height: "7px",
 borderRadius: "50%",
 background: "#d7e5ff",
-boxShadow: "0 0 12px rgba(215,229,255,0.95)",
+boxShadow: "0 0 10px rgba(215,229,255,0.9)",
 };
 
 const heroTitle: React.CSSProperties = {
@@ -1920,35 +2217,35 @@ margin: "0 0 10px 0",
 };
 
 const heroSubtitle: React.CSSProperties = {
-color: "rgba(255,255,255,0.6)",
-fontSize: "17px",
+color: "rgba(255,255,255,0.62)",
+fontSize: "16px",
 lineHeight: 1.7,
 margin: 0,
-maxWidth: "980px",
+maxWidth: "820px",
 };
 
 const workspace: React.CSSProperties = {
 display: "grid",
-gridTemplateColumns: "320px minmax(0, 1fr) 430px",
+gridTemplateColumns: "340px minmax(0, 1fr) 440px",
 gap: "18px",
 alignItems: "start",
 };
 
 const leftSidebar: React.CSSProperties = {
 display: "grid",
-gap: "16px",
+gap: "14px",
 position: "sticky",
-top: "96px",
+top: "80px",
 };
 
 const sidebarCard: React.CSSProperties = {
-borderRadius: "28px",
-padding: "20px",
-border: "1px solid rgba(255,255,255,0.08)",
+borderRadius: "22px",
+padding: "24px",
+border: "1px solid rgba(255,255,255,0.07)",
 background:
-"linear-gradient(180deg, rgba(255,255,255,0.048), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(255,255,255,0.042), rgba(255,255,255,0.018))",
 boxShadow:
-"0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
+"0 16px 60px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.04)",
 };
 
 const showJobsButton: React.CSSProperties = {
@@ -1978,44 +2275,45 @@ boxShadow: "0 0 12px rgba(220,232,255,0.9)",
 
 const sidebarEyebrow: React.CSSProperties = {
 color: "rgba(154,182,255,0.9)",
-fontSize: "12px",
+fontSize: "11px",
 letterSpacing: "0.08em",
-marginBottom: "10px",
+marginBottom: "8px",
 };
 
 const sidebarTitle: React.CSSProperties = {
-fontSize: "22px",
+fontSize: "20px",
 fontWeight: 700,
 marginBottom: "10px",
 };
 
 const sidebarText: React.CSSProperties = {
-color: "rgba(255,255,255,0.62)",
+color: "rgba(255,255,255,0.58)",
 fontSize: "14px",
-lineHeight: 1.75,
-marginBottom: "16px",
+lineHeight: 1.6,
+marginBottom: "14px",
 };
 
 const recentList: React.CSSProperties = {
 display: "grid",
-gap: "10px",
+gap: "8px",
 };
 
 const recentItem: React.CSSProperties = {
 width: "100%",
 textAlign: "left",
-borderRadius: "18px",
-padding: "14px",
-border: "1px solid rgba(255,255,255,0.08)",
-background: "rgba(255,255,255,0.03)",
+borderRadius: "12px",
+padding: "12px 14px",
+border: "1px solid rgba(255,255,255,0.06)",
+background: "rgba(255,255,255,0.025)",
 color: "white",
 cursor: "pointer",
+transition: "all 0.2s ease",
 };
 
 const recentTopRow: React.CSSProperties = {
 display: "flex",
 justifyContent: "space-between",
-gap: "10px",
+gap: "8px",
 marginBottom: "5px",
 };
 
@@ -2025,14 +2323,14 @@ fontWeight: 700,
 };
 
 const recentTime: React.CSSProperties = {
-fontSize: "12px",
-color: "rgba(255,255,255,0.46)",
+fontSize: "11px",
+color: "rgba(255,255,255,0.42)",
 };
 
 const recentSubtitle: React.CSSProperties = {
 fontSize: "13px",
-color: "rgba(255,255,255,0.58)",
-lineHeight: 1.6,
+color: "rgba(255,255,255,0.52)",
+lineHeight: 1.55,
 };
 
 const docTabList: React.CSSProperties = {
@@ -2141,13 +2439,13 @@ boxShadow:
 const accessRow: React.CSSProperties = {
 display: "flex",
 justifyContent: "space-between",
-gap: "10px",
+gap: "8px",
 padding: "10px 0",
-borderBottom: "1px solid rgba(255,255,255,0.06)",
+borderBottom: "1px solid rgba(255,255,255,0.05)",
 };
 
 const accessLabel: React.CSSProperties = {
-color: "rgba(255,255,255,0.48)",
+color: "rgba(255,255,255,0.44)",
 fontSize: "13px",
 };
 
@@ -2159,40 +2457,40 @@ fontWeight: 700,
 
 const sidebarButton: React.CSSProperties = {
 width: "100%",
-marginTop: "16px",
+marginTop: "14px",
 border: "none",
-borderRadius: "18px",
+borderRadius: "14px",
 padding: "14px 16px",
 background:
 "linear-gradient(135deg, rgba(121,154,255,0.96), rgba(75,109,241,0.82))",
 color: "white",
 cursor: "pointer",
-fontSize: "14px",
+fontSize: "13px",
 fontWeight: 700,
 };
 
 const sidebarButtonAlt: React.CSSProperties = {
 width: "100%",
-marginTop: "16px",
-border: "1px solid rgba(255,255,255,0.08)",
-borderRadius: "18px",
+marginTop: "14px",
+border: "1px solid rgba(255,255,255,0.07)",
+borderRadius: "14px",
 padding: "14px 16px",
 background: "rgba(255,255,255,0.04)",
 color: "white",
 cursor: "pointer",
-fontSize: "14px",
+fontSize: "13px",
 fontWeight: 700,
 };
 
 const chatShell: React.CSSProperties = {
-borderRadius: "34px",
-padding: "20px",
-border: "1px solid rgba(255,255,255,0.08)",
+borderRadius: "26px",
+padding: "22px",
+border: "1px solid rgba(255,255,255,0.07)",
 background:
-"linear-gradient(180deg, rgba(255,255,255,0.048), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(255,255,255,0.042), rgba(255,255,255,0.018))",
 boxShadow:
-"0 30px 120px rgba(0,0,0,0.36), inset 0 1px 0 rgba(255,255,255,0.04)",
-minHeight: "960px",
+"0 20px 80px rgba(0,0,0,0.30), inset 0 1px 0 rgba(255,255,255,0.04)",
+minHeight: "840px",
 display: "flex",
 flexDirection: "column",
 position: "relative",
@@ -2211,37 +2509,49 @@ const chatHeader: React.CSSProperties = {
 display: "flex",
 justifyContent: "space-between",
 alignItems: "center",
-marginBottom: "14px",
-gap: "16px",
+marginBottom: "10px",
+gap: "12px",
 };
 
 const chatHeaderLeft: React.CSSProperties = {
 display: "flex",
 alignItems: "center",
-gap: "12px",
+gap: "10px",
 };
 
 const chatCoreMiniWrap: React.CSSProperties = {
-width: "34px",
-height: "34px",
+width: "28px",
+height: "28px",
 display: "grid",
 placeItems: "center",
 overflow: "visible",
 };
 
 const chatTitle: React.CSSProperties = {
-fontSize: "22px",
+fontSize: "20px",
 fontWeight: 700,
 };
 
 const chatSubTitle: React.CSSProperties = {
-color: "rgba(255,255,255,0.5)",
-fontSize: "13px",
+color: "rgba(255,255,255,0.45)",
+fontSize: "11px",
 };
 
 const headerMeta: React.CSSProperties = {
 display: "flex",
-gap: "10px",
+gap: "8px",
+};
+
+const premiumInlineBannerActive: React.CSSProperties = {
+display: "flex",
+alignItems: "center",
+gap: "12px",
+padding: "14px 18px",
+borderRadius: "16px",
+border: "1px solid rgba(100,180,130,0.16)",
+background:
+"linear-gradient(180deg, rgba(80,160,120,0.07), rgba(255,255,255,0.02))",
+marginBottom: "12px",
 };
 
 const premiumInlineBanner: React.CSSProperties = {
@@ -2249,24 +2559,25 @@ display: "flex",
 justifyContent: "space-between",
 alignItems: "center",
 gap: "14px",
-padding: "14px 16px",
-borderRadius: "18px",
+padding: "14px 18px",
+borderRadius: "16px",
 border: "1px solid rgba(128,154,255,0.14)",
 background:
-"linear-gradient(180deg, rgba(85,117,255,0.08), rgba(255,255,255,0.02))",
-marginBottom: "14px",
+"linear-gradient(180deg, rgba(85,117,255,0.07), rgba(255,255,255,0.02))",
+marginBottom: "12px",
 };
 
 const premiumInlineText: React.CSSProperties = {
 color: "rgba(255,255,255,0.74)",
 fontSize: "14px",
-lineHeight: 1.7,
+fontWeight: 600,
+lineHeight: 1.55,
 };
 
 const premiumInlineButton: React.CSSProperties = {
 border: "none",
 borderRadius: "14px",
-padding: "12px 14px",
+padding: "11px 16px",
 background:
 "linear-gradient(135deg, rgba(121,154,255,0.96), rgba(75,109,241,0.82))",
 color: "white",
@@ -2277,73 +2588,73 @@ whiteSpace: "nowrap",
 };
 
 const metaPill: React.CSSProperties = {
-padding: "10px 14px",
-borderRadius: "16px",
-border: "1px solid rgba(255,255,255,0.08)",
+padding: "7px 11px",
+borderRadius: "12px",
+border: "1px solid rgba(255,255,255,0.07)",
 background: "rgba(255,255,255,0.03)",
-minWidth: "94px",
+minWidth: "76px",
 textAlign: "center",
 };
 
 const metaPillLabel: React.CSSProperties = {
-color: "rgba(255,255,255,0.46)",
-fontSize: "11px",
+color: "rgba(255,255,255,0.42)",
+fontSize: "10px",
 letterSpacing: "0.05em",
-marginBottom: "3px",
+marginBottom: "2px",
 };
 
 const metaPillValue: React.CSSProperties = {
 color: "white",
-fontSize: "16px",
+fontSize: "14px",
 fontWeight: 700,
 };
 
 const messagesScroller: React.CSSProperties = {
 flex: 1,
-minHeight: "420px",
+minHeight: "400px",
 overflowY: "auto",
-paddingRight: "8px",
-paddingTop: "6px",
+paddingRight: "6px",
+paddingTop: "4px",
 };
 
 const messagesColumn: React.CSSProperties = {
 display: "grid",
-gap: "12px",
+gap: "10px",
 alignContent: "start",
-paddingTop: "4px",
+paddingTop: "2px",
 };
 
 const assistantBubble: React.CSSProperties = {
 maxWidth: "72%",
-padding: "16px 18px",
-borderRadius: "20px 20px 20px 12px",
+padding: "12px 15px",
+borderRadius: "16px 16px 16px 8px",
 background:
-"linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.03))",
-color: "rgba(245,248,255,0.92)",
-border: "1px solid rgba(255,255,255,0.08)",
+"linear-gradient(180deg, rgba(255,255,255,0.055), rgba(255,255,255,0.025))",
+color: "rgba(245,248,255,0.90)",
+border: "1px solid rgba(255,255,255,0.07)",
 fontSize: "15px",
-lineHeight: 1.66,
+lineHeight: 1.55,
 fontWeight: 500,
 letterSpacing: "-0.01em",
 backdropFilter: "blur(12px)",
 WebkitBackdropFilter: "blur(12px)",
 boxShadow:
-"0 10px 26px rgba(0,0,0,0.12), inset 0 1px 0 rgba(255,255,255,0.03)",
+"0 6px 18px rgba(0,0,0,0.10), inset 0 1px 0 rgba(255,255,255,0.03)",
 };
 
 const userBubble: React.CSSProperties = {
 maxWidth: "66%",
-padding: "14px 18px",
-borderRadius: "20px 20px 12px 20px",
+padding: "11px 15px",
+borderRadius: "16px 16px 8px 16px",
 background:
 "linear-gradient(135deg, rgba(232,241,255,0.96), rgba(210,226,255,0.92))",
 color: "#11182a",
-border: "1px solid rgba(255,255,255,0.16)",
+border: "1px solid rgba(255,255,255,0.14)",
 fontSize: "15px",
-lineHeight: 1.6,
+lineHeight: 1.5,
 fontWeight: 500,
 letterSpacing: "-0.01em",
-boxShadow: "0 10px 24px rgba(0,0,0,0.10)",
+boxShadow: "0 6px 18px rgba(0,0,0,0.08)",
 };
 
 const novaThinkingUltra: React.CSSProperties = {
@@ -2422,19 +2733,19 @@ lineHeight: 1.65,
 const quickReplyWrap: React.CSSProperties = {
 display: "flex",
 flexWrap: "wrap",
-gap: "10px",
-marginTop: "10px",
+gap: "7px",
+marginTop: "8px",
 paddingLeft: "2px",
 };
 
 const quickReplyChip: React.CSSProperties = {
-border: "1px solid rgba(255,255,255,0.08)",
+border: "1px solid rgba(255,255,255,0.07)",
 borderRadius: "999px",
-padding: "10px 14px",
+padding: "7px 12px",
 background: "rgba(255,255,255,0.03)",
-color: "rgba(255,255,255,0.84)",
+color: "rgba(255,255,255,0.80)",
 cursor: "pointer",
-fontSize: "13px",
+fontSize: "12px",
 fontWeight: 600,
 };
 
@@ -2832,22 +3143,22 @@ fontWeight: 700,
 };
 
 const inputZone: React.CSSProperties = {
-marginTop: "6px",
-borderTop: "1px solid rgba(255,255,255,0.08)",
-paddingTop: "18px",
+marginTop: "4px",
+borderTop: "1px solid rgba(255,255,255,0.07)",
+paddingTop: "10px",
 };
 
 const inputTopRow: React.CSSProperties = {
 display: "flex",
 justifyContent: "space-between",
 alignItems: "center",
-gap: "14px",
-marginBottom: "12px",
+gap: "10px",
+marginBottom: "8px",
 };
 
 const inputLabel: React.CSSProperties = {
-color: "rgba(255,255,255,0.88)",
-fontSize: "15px",
+color: "rgba(255,255,255,0.84)",
+fontSize: "14px",
 fontWeight: 700,
 letterSpacing: "-0.02em",
 };
@@ -2855,24 +3166,24 @@ letterSpacing: "-0.02em",
 const inputZoneInner: React.CSSProperties = {
 display: "grid",
 gridTemplateColumns: "1fr auto",
-gap: "14px",
+gap: "10px",
 alignItems: "center",
 };
 
 const textarea: React.CSSProperties = {
-minHeight: "64px",
-maxHeight: "120px",
+minHeight: "52px",
+maxHeight: "100px",
 resize: "none",
 overflow: "hidden",
-borderRadius: "22px",
-border: "1px solid rgba(255,255,255,0.08)",
+borderRadius: "16px",
+border: "1px solid rgba(255,255,255,0.07)",
 background:
 "linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.02))",
 color: "rgba(255,255,255,0.96)",
-padding: "18px 22px",
+padding: "13px 16px",
 outline: "none",
 fontSize: "15px",
-lineHeight: 1.55,
+lineHeight: 1.5,
 fontWeight: 500,
 letterSpacing: "-0.01em",
 fontFamily:
@@ -2881,30 +3192,30 @@ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
 };
 
 const sendButton: React.CSSProperties = {
-border: "1px solid rgba(138,168,255,0.22)",
+border: "1px solid rgba(138,168,255,0.20)",
 cursor: "pointer",
-padding: "18px 24px",
-borderRadius: "22px",
+padding: "13px 18px",
+borderRadius: "16px",
 background:
 "linear-gradient(135deg, rgba(145,176,255,0.98), rgba(76,112,245,0.9))",
 color: "white",
-fontSize: "15px",
+fontSize: "13px",
 fontWeight: 700,
-minWidth: "118px",
+minWidth: "96px",
 boxShadow:
-"0 14px 34px rgba(60,94,220,0.22), inset 0 1px 0 rgba(255,255,255,0.12)",
+"0 10px 24px rgba(60,94,220,0.18), inset 0 1px 0 rgba(255,255,255,0.10)",
 };
 
 const analysisShell: React.CSSProperties = {
-borderRadius: "34px",
+borderRadius: "24px",
 padding: "22px",
-border: "1px solid rgba(255,255,255,0.08)",
+border: "1px solid rgba(255,255,255,0.07)",
 background:
-"linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(255,255,255,0.042), rgba(255,255,255,0.018))",
 boxShadow:
-"0 24px 100px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.04)",
+"0 16px 60px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
 position: "sticky",
-top: "96px",
+top: "80px",
 minHeight: "fit-content",
 overflow: "hidden",
 };
@@ -2917,29 +3228,88 @@ background:
 pointerEvents: "none",
 };
 
+const contradictionPanel: React.CSSProperties = {
+borderRadius: "14px",
+padding: "12px 14px",
+border: "1px solid rgba(255,180,100,0.14)",
+background: "linear-gradient(180deg, rgba(255,180,100,0.06), rgba(255,255,255,0.01))",
+marginBottom: "12px",
+animation: "contradictionPulse 3s ease-in-out infinite",
+};
+
+const contradictionTitle: React.CSSProperties = {
+color: "rgba(255,200,130,0.85)",
+fontSize: "10px",
+letterSpacing: "0.10em",
+fontWeight: 700,
+marginBottom: "8px",
+};
+
+const contradictionItem: React.CSSProperties = {
+color: "rgba(255,220,170,0.78)",
+fontSize: "13px",
+lineHeight: 1.5,
+padding: "4px 0",
+};
+
+const steckbriefCard: React.CSSProperties = {
+borderRadius: "16px",
+padding: "14px 16px",
+border: "1px solid rgba(128,154,255,0.12)",
+background: "linear-gradient(180deg, rgba(85,117,255,0.06), rgba(255,255,255,0.02))",
+marginBottom: "14px",
+};
+
+const steckbriefTitle: React.CSSProperties = {
+color: "rgba(154,182,255,0.85)",
+fontSize: "10px",
+letterSpacing: "0.10em",
+marginBottom: "10px",
+fontWeight: 700,
+};
+
+const steckbriefRow: React.CSSProperties = {
+display: "flex",
+justifyContent: "space-between",
+alignItems: "center",
+padding: "5px 0",
+borderBottom: "1px solid rgba(255,255,255,0.05)",
+};
+
+const steckbriefLabel: React.CSSProperties = {
+color: "rgba(255,255,255,0.44)",
+fontSize: "12px",
+};
+
+const steckbriefValue: React.CSSProperties = {
+color: "rgba(255,255,255,0.88)",
+fontSize: "13px",
+fontWeight: 600,
+};
+
 const analysisTopBar: React.CSSProperties = {
 display: "flex",
 justifyContent: "space-between",
 alignItems: "center",
-marginBottom: "14px",
+marginBottom: "10px",
 };
 
 const analysisEyebrow: React.CSSProperties = {
-color: "rgba(154,182,255,0.9)",
-fontSize: "12px",
+color: "rgba(154,182,255,0.85)",
+fontSize: "10px",
 letterSpacing: "0.08em",
 };
 
 const analysisLivePill: React.CSSProperties = {
 display: "inline-flex",
 alignItems: "center",
-gap: "8px",
-padding: "8px 12px",
+gap: "6px",
+padding: "5px 10px",
 borderRadius: "999px",
-border: "1px solid rgba(255,255,255,0.08)",
-background: "rgba(255,255,255,0.04)",
-color: "rgba(255,255,255,0.76)",
-fontSize: "12px",
+border: "1px solid rgba(255,255,255,0.07)",
+background: "rgba(255,255,255,0.035)",
+color: "rgba(255,255,255,0.70)",
+fontSize: "11px",
 };
 
 const analysisLiveDot: React.CSSProperties = {
@@ -2951,84 +3321,84 @@ boxShadow: "0 0 14px rgba(207,224,255,0.9)",
 };
 
 const analysisHeadline: React.CSSProperties = {
-fontSize: "30px",
+fontSize: "27px",
 lineHeight: 1.08,
 fontWeight: 700,
-marginBottom: "18px",
+marginBottom: "12px",
 };
 
 const analysisHeroCard: React.CSSProperties = {
 display: "grid",
-gridTemplateColumns: "132px 1fr",
-gap: "20px",
+gridTemplateColumns: "120px 1fr",
+gap: "14px",
 alignItems: "center",
-marginBottom: "24px",
+marginBottom: "12px",
 };
 
 const analysisFeatureTitle: React.CSSProperties = {
-fontSize: "18px",
+fontSize: "16px",
 fontWeight: 700,
-marginBottom: "8px",
+marginBottom: "4px",
 };
 
 const analysisFeatureText: React.CSSProperties = {
-color: "rgba(255,255,255,0.62)",
-fontSize: "15px",
-lineHeight: 1.75,
+color: "rgba(255,255,255,0.58)",
+fontSize: "14px",
+lineHeight: 1.55,
 };
 
 const liveStatusPanel: React.CSSProperties = {
-marginBottom: "18px",
-borderRadius: "22px",
-padding: "16px",
-border: "1px solid rgba(255,255,255,0.08)",
+marginBottom: "10px",
+borderRadius: "16px",
+padding: "12px",
+border: "1px solid rgba(255,255,255,0.07)",
 background:
-"linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.025))",
+"linear-gradient(180deg, rgba(255,255,255,0.042), rgba(255,255,255,0.02))",
 };
 
 const liveStatusTopRow: React.CSSProperties = {
 display: "flex",
 justifyContent: "space-between",
 alignItems: "center",
-gap: "12px",
-marginBottom: "10px",
+gap: "10px",
+marginBottom: "8px",
 };
 
 const liveStatusEyebrow: React.CSSProperties = {
-color: "rgba(255,255,255,0.46)",
-fontSize: "11px",
+color: "rgba(255,255,255,0.42)",
+fontSize: "10px",
 letterSpacing: "0.1em",
 };
 
 const liveStatusBadge: React.CSSProperties = {
-padding: "8px 12px",
+padding: "5px 9px",
 borderRadius: "999px",
-border: "1px solid rgba(255,255,255,0.08)",
-background: "rgba(255,255,255,0.04)",
-color: "rgba(220,232,255,0.9)",
-fontSize: "12px",
+border: "1px solid rgba(255,255,255,0.07)",
+background: "rgba(255,255,255,0.035)",
+color: "rgba(220,232,255,0.85)",
+fontSize: "11px",
 fontWeight: 700,
 };
 
 const liveStatusText: React.CSSProperties = {
-color: "rgba(255,255,255,0.72)",
-fontSize: "14px",
-lineHeight: 1.7,
-marginBottom: "14px",
+color: "rgba(255,255,255,0.66)",
+fontSize: "12px",
+lineHeight: 1.6,
+marginBottom: "10px",
 };
 
 const analysisCoreWrap: React.CSSProperties = {
   position: "relative",
-  width: "132px",
-  height: "132px",
+  width: "120px",
+  height: "120px",
   display: "grid",
   placeItems: "center",
 };
 
 const analysisCoreGlow: React.CSSProperties = {
   position: "absolute",
-  width: "178px",
-  height: "178px",
+  width: "162px",
+  height: "162px",
   borderRadius: "50%",
   background:
     "radial-gradient(circle, rgba(82,122,255,0.16), rgba(82,122,255,0.05) 44%, transparent 72%)",
@@ -3038,8 +3408,8 @@ const analysisCoreGlow: React.CSSProperties = {
 
 const analysisCoreRingA: React.CSSProperties = {
   position: "absolute",
-  width: "132px",
-  height: "132px",
+  width: "120px",
+  height: "120px",
   borderRadius: "50%",
   border: "1px solid rgba(145,178,255,0.14)",
   animation: "novaRingPulse 4.8s ease-in-out infinite",
@@ -3047,8 +3417,8 @@ const analysisCoreRingA: React.CSSProperties = {
 
 const analysisCoreRingB: React.CSSProperties = {
   position: "absolute",
-  width: "96px",
-  height: "96px",
+  width: "88px",
+  height: "88px",
   borderRadius: "50%",
   border: "1px solid rgba(145,178,255,0.10)",
   animation: "novaRingPulse 4.8s ease-in-out infinite",
@@ -3057,8 +3427,8 @@ const analysisCoreRingB: React.CSSProperties = {
 
 const analysisCoreRingC: React.CSSProperties = {
   position: "absolute",
-  width: "68px",
-  height: "68px",
+  width: "62px",
+  height: "62px",
   borderRadius: "50%",
   border: "1px solid rgba(145,178,255,0.08)",
   animation: "novaRingPulse 4.8s ease-in-out infinite",
@@ -3067,8 +3437,8 @@ const analysisCoreRingC: React.CSSProperties = {
 
 const analysisCoreArcA: React.CSSProperties = {
   position: "absolute",
-  width: "148px",
-  height: "148px",
+  width: "136px",
+  height: "136px",
   borderRadius: "50%",
   borderTop: "1px solid rgba(124,164,255,0.16)",
   borderLeft: "1px solid rgba(124,164,255,0.04)",
@@ -3080,8 +3450,8 @@ const analysisCoreArcA: React.CSSProperties = {
 
 const analysisCoreArcB: React.CSSProperties = {
   position: "absolute",
-  width: "108px",
-  height: "108px",
+  width: "98px",
+  height: "98px",
   borderRadius: "50%",
   borderRight: "1px solid rgba(175,206,255,0.14)",
   borderBottom: "1px solid rgba(175,206,255,0.05)",
@@ -3130,32 +3500,32 @@ gap: "10px",
 };
 
 const liveSignalCard: React.CSSProperties = {
-borderRadius: "16px",
-padding: "12px",
-border: "1px solid rgba(255,255,255,0.07)",
-background: "rgba(255,255,255,0.03)",
+borderRadius: "12px",
+padding: "9px",
+border: "1px solid rgba(255,255,255,0.06)",
+background: "rgba(255,255,255,0.025)",
 };
 
 const liveSignalLabel: React.CSSProperties = {
-color: "rgba(255,255,255,0.44)",
-fontSize: "11px",
+color: "rgba(255,255,255,0.40)",
+fontSize: "10px",
 letterSpacing: "0.06em",
-marginBottom: "6px",
+marginBottom: "4px",
 };
 
 const liveSignalValue: React.CSSProperties = {
 color: "white",
-fontSize: "13px",
+fontSize: "12px",
 fontWeight: 600,
 };
 
 const analysisUpdateNote: React.CSSProperties = {
 display: "inline-flex",
 alignItems: "center",
-gap: "8px",
-color: "rgba(255,255,255,0.58)",
-fontSize: "12px",
-marginBottom: "18px",
+gap: "6px",
+color: "rgba(255,255,255,0.52)",
+fontSize: "11px",
+marginBottom: "14px",
 };
 
 const analysisUpdatePulse: React.CSSProperties = {
@@ -3168,77 +3538,77 @@ animation: "softPulse 1.8s ease-in-out infinite",
 };
 
 const analysisSection: React.CSSProperties = {
-marginBottom: "22px",
+marginBottom: "12px",
 };
 
 const analysisSectionTitle: React.CSSProperties = {
-color: "rgba(255,255,255,0.46)",
-fontSize: "12px",
+color: "rgba(255,255,255,0.42)",
+fontSize: "10px",
 letterSpacing: "0.08em",
-marginBottom: "10px",
+marginBottom: "7px",
 };
 
 const singleInfo: React.CSSProperties = {
-padding: "13px 14px",
-borderRadius: "16px",
-border: "1px solid rgba(255,255,255,0.08)",
-background: "rgba(255,255,255,0.04)",
-color: "rgba(255,255,255,0.88)",
-fontSize: "15px",
+padding: "9px 12px",
+borderRadius: "12px",
+border: "1px solid rgba(255,255,255,0.07)",
+background: "rgba(255,255,255,0.035)",
+color: "rgba(255,255,255,0.84)",
+fontSize: "13px",
 };
 
 const chipGrid: React.CSSProperties = {
 display: "flex",
-gap: "10px",
+gap: "6px",
 flexWrap: "wrap",
 };
 
 const chip: React.CSSProperties = {
-padding: "10px 12px",
+padding: "7px 11px",
 borderRadius: "999px",
-border: "1px solid rgba(255,255,255,0.08)",
-background: "rgba(255,255,255,0.04)",
-fontSize: "14px",
-color: "rgba(255,255,255,0.84)",
+border: "1px solid rgba(255,255,255,0.07)",
+background: "rgba(255,255,255,0.035)",
+fontSize: "13px",
+color: "rgba(255,255,255,0.80)",
 };
 
 const questionStack: React.CSSProperties = {
 display: "grid",
-gap: "10px",
+gap: "6px",
 };
 
 const questionCard: React.CSSProperties = {
-padding: "13px 14px",
-borderRadius: "16px",
-border: "1px solid rgba(255,255,255,0.08)",
-background: "rgba(255,255,255,0.04)",
-color: "rgba(255,255,255,0.86)",
-fontSize: "14px",
-lineHeight: 1.6,
+padding: "9px 12px",
+borderRadius: "12px",
+border: "1px solid rgba(255,255,255,0.07)",
+background: "rgba(255,255,255,0.035)",
+color: "rgba(255,255,255,0.82)",
+fontSize: "13px",
+lineHeight: 1.55,
 };
 
 const progressTrack: React.CSSProperties = {
-height: "10px",
+height: "7px",
 width: "100%",
 borderRadius: "999px",
-background: "rgba(255,255,255,0.08)",
+background: "rgba(255,255,255,0.07)",
 overflow: "hidden",
 };
 
 const applicationHubGrid: React.CSSProperties = {
   display: "grid",
-  gap: "10px",
+  gap: "8px",
   marginTop: "12px",
-  marginBottom: "16px",
+  marginBottom: "14px",
 };
 
 const applicationHubTile: React.CSSProperties = {
   textAlign: "left",
-  padding: "14px 16px",
-  borderRadius: "18px",
-  border: "1px solid rgba(255,255,255,0.08)",
+  padding: "13px 14px",
+  borderRadius: "14px",
+  border: "1px solid rgba(255,255,255,0.07)",
   background:
-    "linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.025))",
+    "linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.02))",
   color: "white",
   cursor: "pointer",
 };
@@ -3247,11 +3617,11 @@ const applicationHubTileEyebrow: React.CSSProperties = {
   color: "rgba(160,188,255,0.8)",
   fontSize: "11px",
   letterSpacing: "0.08em",
-  marginBottom: "4px",
+  marginBottom: "5px",
 };
 
 const applicationHubTileTitle: React.CSSProperties = {
-  fontSize: "14px",
+  fontSize: "15px",
   fontWeight: 700,
 };
 ;
@@ -3260,12 +3630,13 @@ const progressFill: React.CSSProperties = {
 height: "100%",
 borderRadius: "999px",
 background: "linear-gradient(90deg, #6e93ff, #a8c1ff)",
+transition: "width 0.6s ease-out",
 };
 
 const progressText: React.CSSProperties = {
-color: "rgba(255,255,255,0.58)",
-fontSize: "14px",
-marginTop: "8px",
+color: "rgba(255,255,255,0.52)",
+fontSize: "12px",
+marginTop: "6px",
 };
 
 const ringWrap: React.CSSProperties = {
@@ -3335,12 +3706,12 @@ placeItems: "center",
 
 const novaCoreGlow: React.CSSProperties = {
 position: "absolute",
-width: "140%",
-height: "140%",
+width: "135%",
+height: "135%",
 borderRadius: "50%",
 background:
-"radial-gradient(circle, rgba(88,126,255,0.18), rgba(88,126,255,0.05) 42%, transparent 72%)",
-filter: "blur(8px)",
+"radial-gradient(circle, rgba(82,122,255,0.16), rgba(82,122,255,0.05) 44%, transparent 72%)",
+filter: "blur(10px)",
 animation: "novaGlowPulse 4.8s ease-in-out infinite",
 };
 
@@ -3355,8 +3726,8 @@ animation: "novaRingPulse 4.8s ease-in-out infinite",
 
 const novaRingB: React.CSSProperties = {
 position: "absolute",
-width: "74%",
-height: "74%",
+width: "73.3%",
+height: "73.3%",
 borderRadius: "50%",
 border: "1px solid rgba(145,178,255,0.10)",
 animation: "novaRingPulse 4.8s ease-in-out infinite",
@@ -3365,8 +3736,8 @@ animationDelay: "0.45s",
 
 const novaRingC: React.CSSProperties = {
 position: "absolute",
-width: "50%",
-height: "50%",
+width: "51.7%",
+height: "51.7%",
 borderRadius: "50%",
 border: "1px solid rgba(145,178,255,0.08)",
 animation: "novaRingPulse 4.8s ease-in-out infinite",
@@ -3375,28 +3746,28 @@ animationDelay: "0.9s",
 
 const novaArcA: React.CSSProperties = {
 position: "absolute",
-width: "112%",
-height: "112%",
+width: "113.3%",
+height: "113.3%",
 borderRadius: "50%",
 borderTop: "1px solid rgba(124,164,255,0.16)",
 borderLeft: "1px solid rgba(124,164,255,0.04)",
 borderRight: "1px solid transparent",
 borderBottom: "1px solid transparent",
 transform: "rotate(18deg)",
-animation: "orbitSpin 14s linear infinite",
+animation: "orbitSpin 13s linear infinite",
 };
 
 const novaArcB: React.CSSProperties = {
 position: "absolute",
-width: "82%",
-height: "82%",
+width: "81.7%",
+height: "81.7%",
 borderRadius: "50%",
 borderRight: "1px solid rgba(175,206,255,0.14)",
 borderBottom: "1px solid rgba(175,206,255,0.05)",
 borderTop: "1px solid transparent",
 borderLeft: "1px solid transparent",
 transform: "rotate(-28deg)",
-animation: "orbitSpinReverse 10s linear infinite",
+animation: "orbitSpinReverse 9s linear infinite",
 };
 
 const novaCoreDot: React.CSSProperties = {

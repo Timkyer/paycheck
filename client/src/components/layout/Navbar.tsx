@@ -53,7 +53,7 @@ style={brandButton}
 </div>
 
 <div style={brandTextWrap}>
-<div style={brandTitle}>Novara</div>
+<div style={brandTitle}>Paycheck</div>
 <div style={brandSub}>powered by Nina</div>
 </div>
 </button>
@@ -103,15 +103,19 @@ Zurück zum Hub
 </button>
 ) : null}
 
-{!user?.isPremium ? (
+{user?.isPremium ? (
+<div style={premiumPillActive}>
+Premium
+</div>
+) : (
 <button
 type="button"
 onClick={() => navigate("/premium")}
-style={softTopButton}
+style={premiumPill}
 >
 Premium
 </button>
-) : null}
+)}
 
 <button
 type="button"
@@ -130,32 +134,32 @@ const wrap: React.CSSProperties = {
 position: "sticky",
 top: 0,
 zIndex: 50,
-padding: "18px 22px 0",
+padding: "12px 20px 0",
 backdropFilter: "blur(14px)",
 WebkitBackdropFilter: "blur(14px)",
 };
 
 const bar: React.CSSProperties = {
-maxWidth: "1540px",
+maxWidth: "1580px",
 margin: "0 auto",
-minHeight: "74px",
+minHeight: "68px",
 display: "grid",
 gridTemplateColumns: "1fr auto 1fr",
 alignItems: "center",
-gap: "16px",
-padding: "14px 18px",
-borderRadius: "24px",
-border: "1px solid rgba(255,255,255,0.08)",
+gap: "14px",
+padding: "14px 20px",
+borderRadius: "18px",
+border: "1px solid rgba(255,255,255,0.07)",
 background:
-"linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.025))",
+"linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))",
 boxShadow:
-"0 18px 60px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.04)",
+"0 12px 40px rgba(0,0,0,0.20), inset 0 1px 0 rgba(255,255,255,0.04)",
 };
 
 const brandButton: React.CSSProperties = {
 display: "inline-flex",
 alignItems: "center",
-gap: "12px",
+gap: "10px",
 width: "fit-content",
 border: "none",
 background: "transparent",
@@ -246,7 +250,7 @@ gap: "8px",
 const navItemActive: React.CSSProperties = {
 border: "1px solid rgba(94,126,220,0.16)",
 borderRadius: "999px",
-padding: "11px 18px",
+padding: "10px 17px",
 background:
 "linear-gradient(180deg, rgba(48,68,138,0.16), rgba(16,24,54,0.10))",
 color: "rgba(236,242,255,0.96)",
@@ -255,7 +259,7 @@ fontSize: "13px",
 fontWeight: 700,
 letterSpacing: "-0.01em",
 boxShadow:
-"0 0 14px rgba(58,88,200,0.08), inset 0 1px 0 rgba(255,255,255,0.04)",
+"0 0 12px rgba(58,88,200,0.08), inset 0 1px 0 rgba(255,255,255,0.04)",
 backdropFilter: "blur(10px)",
 WebkitBackdropFilter: "blur(10px)",
 transform: "scale(1)",
@@ -265,14 +269,14 @@ transition: "all 0.28s ease",
 const navItemIdle: React.CSSProperties = {
 border: "1px solid rgba(255,255,255,0.06)",
 borderRadius: "999px",
-padding: "9px 14px",
+padding: "8px 14px",
 background: "rgba(255,255,255,0.025)",
 color: "rgba(255,255,255,0.56)",
 cursor: "pointer",
 fontSize: "12px",
 fontWeight: 600,
 letterSpacing: "-0.01em",
-transform: "scale(0.94)",
+transform: "scale(0.96)",
 transition: "all 0.28s ease",
 };
 
@@ -283,15 +287,45 @@ alignItems: "center",
 gap: "10px",
 };
 
+const premiumPillActive: React.CSSProperties = {
+borderRadius: "999px",
+padding: "9px 16px",
+background:
+"linear-gradient(135deg, rgba(60,82,160,0.18), rgba(40,58,120,0.12))",
+border: "1px solid rgba(100,130,220,0.16)",
+color: "rgba(180,200,240,0.88)",
+fontSize: "12px",
+fontWeight: 700,
+letterSpacing: "-0.01em",
+boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+};
+
+const premiumPill: React.CSSProperties = {
+border: "1px solid rgba(100,130,220,0.14)",
+borderRadius: "999px",
+padding: "9px 16px",
+background:
+"linear-gradient(135deg, rgba(50,72,140,0.16), rgba(35,52,110,0.10))",
+color: "rgba(180,200,240,0.88)",
+cursor: "pointer",
+fontSize: "12px",
+fontWeight: 700,
+letterSpacing: "-0.01em",
+boxShadow: "inset 0 1px 0 rgba(255,255,255,0.03)",
+backdropFilter: "blur(10px)",
+WebkitBackdropFilter: "blur(10px)",
+transition: "all 0.24s ease",
+};
+
 const softTopButton: React.CSSProperties = {
 border: "1px solid rgba(84,112,188,0.10)",
 borderRadius: "999px",
-padding: "10px 15px",
+padding: "9px 15px",
 background:
 "linear-gradient(180deg, rgba(28,40,88,0.14), rgba(10,16,34,0.08))",
 color: "rgba(232,238,255,0.84)",
 cursor: "pointer",
-fontSize: "13px",
+fontSize: "12px",
 fontWeight: 700,
 letterSpacing: "-0.01em",
 boxShadow:

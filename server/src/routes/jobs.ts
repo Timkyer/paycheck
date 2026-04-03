@@ -1,42 +1,40 @@
 import { Router, Request, Response } from "express";
+import { getAllJobs } from "../lib/jobs";
 
 const router = Router();
-
-const JOOBLE_API_KEY = process.env.JOOBLE_API_KEY;
 
 router.post("/search", async (req: Request, res: Response) => {
   try {
     const { query, location } = req.body;
 
-    const response = await fetch(
-      `https://jooble.org/api/${JOOBLE_API_KEY}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          keywords: query,
-          location: location || "Germany",
-        }),
-      }
-    );
+    if (!query) {
+      return res.status(400).json({ success: false, error: "Query fehlt." });
+    }
 
-    const data = await response.json();
+    const jobs = await getAllJobs({
+      query,
+      location: location || "",
+      isRemote: false,
+    });
 
-    const jobs = (data.jobs || []).slice(0, 5).map((job: any, i: number) => ({
-      id: `real_${i}`,
+    // Normalize to the format the client expects
+    const formatted = jobs.slice(0, 10).map((job) => ({
+      id: job.id,
       title: job.title,
-      company: job.company || "Unbekannt",
-      meta: `${job.location || "Deutschland"} · ${job.type || "Vollzeit"}`,
-      match: "Live",
-      why: "Dieser Job wurde live aus dem Markt gefunden.",
-      strengths: ["Echter Job", "Direkter Link verfügbar"],
-      risks: ["Details variieren je nach Anbieter"],
-      recommendation: "Nova empfiehlt, die Anzeige direkt zu prüfen.",
-      url: job.link,
+      company: job.company,
+      meta: `${job.location} · ${job.type}`,
+      match: job.match,
+      why: job.why,
+      strengths: job.strengths,
+      risks: job.risks,
+      recommendation: job.recommendation,
+      url: job.url,
+      source: job.source,
     }));
 
-    res.json({ success: true, jobs });
-  } catch (e) {
+    res.json({ success: true, jobs: formatted });
+  } catch (e: any) {
+    console.error("Job search error:", e?.message || e);
     res.status(500).json({ success: false, error: "Jobsuche fehlgeschlagen" });
   }
 });
