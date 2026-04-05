@@ -1032,7 +1032,7 @@ box-shadow:
 const page: React.CSSProperties = {
 minHeight: "100vh",
 background:
-"radial-gradient(circle at 18% 20%, rgba(63,103,255,0.18), transparent 24%), radial-gradient(circle at 82% 18%, rgba(76,115,255,0.10), transparent 22%), radial-gradient(circle at 50% 80%, rgba(31,48,124,0.14), transparent 34%), #05070f",
+"radial-gradient(circle at 18% 20%, rgba(50,85,220,0.16), transparent 24%), radial-gradient(circle at 82% 18%, rgba(60,95,220,0.10), transparent 22%), radial-gradient(circle at 50% 80%, rgba(25,40,110,0.14), transparent 34%), #050810",
 color: "white",
 };
 
@@ -1087,7 +1087,7 @@ const panelLeftNova: React.CSSProperties = {
   padding: "22px",
   border: "1px solid rgba(255,255,255,0.08)",
   background:
-    "linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))",
+    "linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
   boxShadow:
     "0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
 };
@@ -1392,7 +1392,7 @@ borderRadius: "30px",
 padding: "22px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
 boxShadow:
 "0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
 };
@@ -1403,7 +1403,7 @@ padding: "24px",
 minHeight: "880px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
 boxShadow:
 "0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
 };
@@ -1414,7 +1414,7 @@ padding: "22px",
 minHeight: "840px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
 boxShadow:
 "0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
 };
@@ -1915,7 +1915,7 @@ height: "60px",
 borderRadius: "16px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.025))",
+"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.025))",
 color: "white",
 padding: "8px 16px",
 fontFamily:
