@@ -865,7 +865,7 @@ border: featured
 ? "1px solid rgba(134,165,255,0.28)"
 : "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))",
 boxShadow: featured
 ? "0 20px 80px rgba(39,68,160,0.22)"
 : "0 18px 70px rgba(0,0,0,0.22)",
@@ -1297,7 +1297,7 @@ padding: focusMode ? "72px 42px 92px" : "52px 42px 44px",
 border: focusMode ? "none" : "1px solid rgba(255,255,255,0.08)",
 background: focusMode
 ? "radial-gradient(circle at 50% 28%, rgba(74,112,255,0.13), transparent 18%), radial-gradient(circle at 50% 54%, rgba(46,76,180,0.09), transparent 34%), linear-gradient(180deg, rgba(6,9,18,0.98), rgba(4,6,14,1))"
-: "linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
+: "linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))",
 boxShadow: focusMode
 ? "none"
 : "0 30px 120px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.04)",
@@ -1593,7 +1593,7 @@ const voiceCenterPanel: React.CSSProperties = {
   borderRadius: "38px",
   padding: "52px 42px 44px",
   border: "1px solid rgba(255,255,255,0.08)",
-  background: "linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
+  background: "linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))",
   boxShadow: "0 30px 120px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.04)",
   minHeight: "600px",
   justifyContent: "center",
@@ -1658,7 +1658,7 @@ borderRadius: "28px",
 padding: "22px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))",
 boxShadow: "0 18px 70px rgba(0,0,0,0.22)",
 };
 
@@ -2588,7 +2588,7 @@ borderRadius: "34px",
 padding: "28px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))",
 boxShadow: "0 24px 100px rgba(0,0,0,0.20)",
 };
 

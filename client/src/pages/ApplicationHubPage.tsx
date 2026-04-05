@@ -767,7 +767,7 @@ Premium freischalten
                   fontSize: "14px", lineHeight: 1.55, whiteSpace: "pre-wrap" as const,
                   ...(msg.role === "user"
                     ? { background: "linear-gradient(135deg, rgba(232,241,255,0.10), rgba(210,226,255,0.05))", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.88)" }
-                    : { background: "linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))", border: "1px solid rgba(255,255,255,0.06)", color: "rgba(245,248,255,0.86)" }),
+                    : { background: "linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))", border: "1px solid rgba(255,255,255,0.06)", color: "rgba(245,248,255,0.86)" }),
                 }}>
                   <div style={{ fontSize: "9px", fontWeight: 700, letterSpacing: "0.08em", color: msg.role === "user" ? "rgba(160,188,255,0.5)" : "rgba(160,188,255,0.7)", marginBottom: "3px" }}>
                     {msg.role === "user" ? "DU" : "NINA"}
@@ -1047,9 +1047,9 @@ alignItems: "center",
 borderRadius: "26px",
 padding: "20px 22px",
 marginBottom: "22px",
-border: "1px solid rgba(128,154,255,0.16)",
+border: "1px solid rgba(100,130,220,0.12)",
 background:
-"linear-gradient(180deg, rgba(85,117,255,0.10), rgba(255,255,255,0.03))",
+"linear-gradient(180deg, rgba(50,75,160,0.10), rgba(10,16,30,0.20))",
 };
 
 
@@ -1057,8 +1057,8 @@ const emptyJobBanner: React.CSSProperties = {
 borderRadius: "26px",
 padding: "20px 22px",
 marginBottom: "22px",
-border: "1px solid rgba(255,255,255,0.08)",
-background: "rgba(255,255,255,0.03)",
+border: "1px solid rgba(255,255,255,0.06)",
+background: "rgba(10,16,30,0.25)",
 };
 
 
@@ -1129,7 +1129,7 @@ borderRadius: "30px",
 padding: "22px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))",
 boxShadow:
 "0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
 };
@@ -1141,7 +1141,7 @@ padding: "24px",
 minHeight: "880px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))",
 boxShadow:
 "0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
 };
@@ -1152,7 +1152,7 @@ borderRadius: "30px",
 padding: "22px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))",
 boxShadow:
 "0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
 transition: "min-height 0.4s ease-in-out",
@@ -1779,7 +1779,7 @@ height: "56px",
 borderRadius: "16px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.025))",
+"linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.025))",
 color: "white",
 padding: "15px 15px",
 fontFamily:

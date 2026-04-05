@@ -1087,7 +1087,7 @@ const panelLeftNova: React.CSSProperties = {
   padding: "22px",
   border: "1px solid rgba(255,255,255,0.08)",
   background:
-    "linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
+    "linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))",
   boxShadow:
     "0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
 };
@@ -1392,7 +1392,7 @@ borderRadius: "30px",
 padding: "22px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))",
 boxShadow:
 "0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
 };
@@ -1403,7 +1403,7 @@ padding: "24px",
 minHeight: "880px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))",
 boxShadow:
 "0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
 };
@@ -1414,7 +1414,7 @@ padding: "22px",
 minHeight: "840px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))",
 boxShadow:
 "0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
 };
@@ -1915,7 +1915,7 @@ height: "60px",
 borderRadius: "16px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
-"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.025))",
+"linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.025))",
 color: "white",
 padding: "8px 16px",
 fontFamily:

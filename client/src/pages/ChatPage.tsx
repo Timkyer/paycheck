@@ -2802,7 +2802,7 @@ maxWidth: "74%",
 padding: "14px 16px",
 borderRadius: "18px 18px 18px 12px",
 background:
-"linear-gradient(180deg, rgba(20,30,60,0.45), rgba(255,255,255,0.02))",
+"linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))",
 border: "1px solid rgba(255,255,255,0.07)",
 boxShadow:
 "0 8px 22px rgba(0,0,0,0.10), inset 0 1px 0 rgba(255,255,255,0.03)",
