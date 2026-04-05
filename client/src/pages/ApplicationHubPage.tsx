@@ -679,7 +679,7 @@ Premium freischalten
 
 
 <aside style={rightColumn}>
-  <div style={panelRight}>
+  <div style={{ ...panelRight, minHeight: hubMode === "idle" ? "auto" : hubMode === "write" ? "840px" : "auto" }}>
 
     {/* IDLE: Mode selection */}
     {hubMode === "idle" && (
@@ -1125,12 +1125,12 @@ boxShadow:
 const panelRight: React.CSSProperties = {
 borderRadius: "30px",
 padding: "22px",
-minHeight: "840px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
 "linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))",
 boxShadow:
 "0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
+transition: "min-height 0.4s ease-in-out",
 };
 
 
