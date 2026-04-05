@@ -1351,6 +1351,10 @@ fontWeight: 700,
 width: "100%",
 letterSpacing: "-0.02em",
 boxShadow: "0 8px 28px rgba(90,130,255,0.28)",
+display: "flex",
+alignItems: "center",
+justifyContent: "center",
+minHeight: "50px",
 };
 
 
@@ -1396,7 +1400,8 @@ fontWeight: 700,
 width: "100%",
 display: "flex",
 alignItems: "center",
-justifyContent: "flex-start",
+justifyContent: "center",
+minHeight: "50px",
 gap: "10px",
 paddingLeft: "55px",
 position: "relative",
@@ -1738,7 +1743,7 @@ const coachInputWrap: React.CSSProperties = {
   display: "grid",
   gap: "10px",
   marginTop: "auto",
-  paddingTop: "24px",
+  paddingTop: "14px",
 };
 
 
