@@ -792,7 +792,7 @@ Premium freischalten
           </button>
           <button type="button" onClick={() => setHubMode("voice")} onMouseEnter={() => setHoveredButton("write-voice")} onMouseLeave={() => setHoveredButton(null)} style={writeVoiceHovered ? actionButtonHover : actionButtonBase}>
             <MiniWaveIcon />
-            <span style={{ fontSize: "14px" }}>Mit Nina sprechen</span>
+            <span>Mit Nina sprechen</span>
           </button>
         </div>
       </div>
