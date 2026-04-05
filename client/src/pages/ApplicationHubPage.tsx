@@ -97,6 +97,36 @@ function copyToClipboard(text: string) {
 
 
 const nina = useNina();
+
+// ── Entry animation ──
+const APP_INTRO_KEY = "nina_apphub_intro_completed";
+const appIsFirstVisit = localStorage.getItem(APP_INTRO_KEY) !== "true";
+// Stages: 0=hero only, 1=right panel, 2=center, 3=left panels, 4=done
+const [appReveal, setAppReveal] = useState(0);
+
+useEffect(() => {
+  if (appIsFirstVisit) {
+    // Introducing: slower
+    const b = 600;
+    setTimeout(() => setAppReveal(1), b);
+    setTimeout(() => setAppReveal(2), b + 500);
+    setTimeout(() => setAppReveal(3), b + 1000);
+    setTimeout(() => { setAppReveal(4); localStorage.setItem(APP_INTRO_KEY, "true"); }, b + 1500);
+  } else {
+    // Welcome back: faster
+    const b = 200;
+    setTimeout(() => setAppReveal(1), b);
+    setTimeout(() => setAppReveal(2), b + 200);
+    setTimeout(() => setAppReveal(3), b + 400);
+    setTimeout(() => setAppReveal(4), b + 600);
+  }
+}, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+const appVis = (minStage: number): React.CSSProperties =>
+  appReveal >= minStage
+    ? { opacity: 1, transition: "opacity 0.5s ease-out" }
+    : { opacity: 0, pointerEvents: "none" as const, transition: "opacity 0.5s ease-out" };
+
 const activeJob = (location.state?.activeJob as ActiveJob | undefined) || null;
 const aiApplication = (location.state?.aiApplication as AIApplicationData | undefined) || null;
 
@@ -522,7 +552,7 @@ darauf zugeschnitten wird.
 
 
 <section style={layout}>
-<aside style={leftColumn}>
+<aside style={{ ...leftColumn, ...appVis(3) }}>
 <div style={panel}>
 <div style={panelEyebrow}>DOKUMENTE</div>
 <div style={panelTitle}>Deine Bewerbungs-Module</div>
@@ -652,7 +682,7 @@ Premium freischalten
 </aside>
 
 
-<div style={centerColumn}>
+<div style={{ ...centerColumn, ...appVis(2) }}>
 <div style={panelLarge}>
 <div style={docHeader}>
 <div>
@@ -678,7 +708,7 @@ Premium freischalten
 </div>
 
 
-<aside style={rightColumn}>
+<aside style={{ ...rightColumn, ...appVis(1) }}>
   <div style={{ ...panelRight, minHeight: hubMode === "idle" ? "auto" : hubMode === "write" ? "840px" : "auto" }}>
 
     {/* IDLE: Mode selection */}
