@@ -696,29 +696,10 @@ Premium freischalten
               <div style={panelEyebrow}>WRITE MODE</div>
               <div style={panelTitle}>Mit Nina schreiben</div>
               <div style={writeShortText}>
-                Nina hilft dir, deine Bewerbungsunterlagen zu erstellen, zu verbessern und auf den Job zuzuschneiden.
+                Nina hilft dir, deine Bewerbungsunterlagen zu erstellen, zu verbessern und auf den Job zuzuschneiden. Für das beste Ergebnis beschreibe dein Ziel, deine Erfahrung und was genau du von Nina brauchst so klar wie möglich.
               </div>
             </div>
           </div>
-
-          {/* Suggested prompts — same as Detail Page */}
-          {appMessages.length === 0 && (
-            <div style={{ marginTop: "18px" }}>
-              <div style={{ color: "rgba(255,255,255,0.46)", fontSize: "12px", letterSpacing: "0.05em", marginBottom: "10px" }}>Starte direkt mit:</div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                {[
-                  "Erstelle meinen Lebenslauf",
-                  "Schreibe ein Anschreiben",
-                  "Bereite mich aufs Interview vor",
-                  "Erstelle eine Bewerbungsstrategie",
-                ].map((prompt) => (
-                  <button key={prompt} type="button" onClick={() => applyPrompt(prompt)} disabled={isLoading} style={{ textAlign: "left", padding: "10px 12px", borderRadius: "14px", border: "1px solid rgba(255,255,255,0.08)", background: "rgba(255,255,255,0.03)", color: "rgba(255,255,255,0.78)", cursor: "pointer", fontSize: "13px", fontWeight: 500, lineHeight: 1.4 }}>
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
 
           {/* Chat messages */}
           {appMessages.length > 0 && (
@@ -1332,13 +1313,13 @@ width: "fit-content",
 
 const primaryButtonWide: React.CSSProperties = {
 border: "none",
-borderRadius: "18px",
-padding: "16px 18px",
+borderRadius: "14px",
+padding: "11px 16px",
 background:
 "linear-gradient(135deg, rgba(140,170,255,1), rgba(80,120,255,0.9))",
 color: "white",
 cursor: "pointer",
-fontSize: "15.5px",
+fontSize: "14px",
 fontWeight: 700,
 width: "100%",
 letterSpacing: "-0.02em",
@@ -1377,13 +1358,13 @@ boxShadow:
 
 const actionButtonBase: React.CSSProperties = {
 border: "1px solid rgba(255,255,255,0.08)",
-borderRadius: "16px",
-padding: "14px 18px",
+borderRadius: "14px",
+padding: "11px 16px",
 background:
 "linear-gradient(180deg, rgba(52,58,74,0.9), rgba(34,38,50,0.92))",
 color: "rgba(232,238,248,0.88)",
 cursor: "pointer",
-fontSize: "15px",
+fontSize: "14px",
 fontWeight: 700,
 width: "100%",
 display: "flex",
@@ -1729,7 +1710,8 @@ gap: "2px",
 const coachInputWrap: React.CSSProperties = {
   display: "grid",
   gap: "10px",
-  marginTop: "110px",
+  marginTop: "auto",
+  paddingTop: "24px",
 };
 
 
