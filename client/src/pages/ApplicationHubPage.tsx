@@ -1340,13 +1340,13 @@ width: "fit-content",
 
 const primaryButtonWide: React.CSSProperties = {
 border: "none",
-borderRadius: "14px",
-padding: "11px 16px",
+borderRadius: "16px",
+padding: "14px 18px",
 background:
 "linear-gradient(135deg, rgba(140,170,255,1), rgba(80,120,255,0.9))",
 color: "white",
 cursor: "pointer",
-fontSize: "14px",
+fontSize: "15px",
 fontWeight: 700,
 width: "100%",
 letterSpacing: "-0.02em",
@@ -1385,13 +1385,13 @@ boxShadow:
 
 const actionButtonBase: React.CSSProperties = {
 border: "1px solid rgba(255,255,255,0.08)",
-borderRadius: "14px",
-padding: "11px 16px",
+borderRadius: "16px",
+padding: "14px 18px",
 background:
 "linear-gradient(180deg, rgba(52,58,74,0.9), rgba(34,38,50,0.92))",
 color: "rgba(232,238,248,0.88)",
 cursor: "pointer",
-fontSize: "14px",
+fontSize: "15px",
 fontWeight: 700,
 width: "100%",
 display: "flex",
