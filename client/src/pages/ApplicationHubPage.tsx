@@ -103,20 +103,20 @@ const nina = useNina();
 const [appReveal, setAppReveal] = useState(0);
 
 useEffect(() => {
-  const b = 200;
+  const b = 150;
   setTimeout(() => setAppReveal(1), b);        // center
-  setTimeout(() => setAppReveal(2), b + 300);   // docs header
-  setTimeout(() => setAppReveal(3), b + 500);   // doc items
-  setTimeout(() => setAppReveal(4), b + 700);   // improve header
-  setTimeout(() => setAppReveal(5), b + 900);   // improve items
-  setTimeout(() => setAppReveal(6), b + 1100);  // premium
-  setTimeout(() => setAppReveal(7), b + 1300);  // done
+  setTimeout(() => setAppReveal(2), b + 200);   // docs header
+  setTimeout(() => setAppReveal(3), b + 380);   // doc items
+  setTimeout(() => setAppReveal(4), b + 550);   // improve header
+  setTimeout(() => setAppReveal(5), b + 720);   // improve items
+  setTimeout(() => setAppReveal(6), b + 890);   // premium
+  setTimeout(() => setAppReveal(7), b + 1050);  // done
 }, []);
 
 const appVis = (minStage: number, withSlide = false): React.CSSProperties =>
   appReveal >= minStage
-    ? { opacity: 1, transform: "translateY(0)", transition: "opacity 0.6s ease-out, transform 0.6s ease-out" }
-    : { opacity: 0, ...(withSlide ? { transform: "translateY(8px)" } : {}), pointerEvents: "none" as const, transition: "opacity 0.6s ease-out, transform 0.6s ease-out" };
+    ? { opacity: 1, transform: "translateY(0)", transition: "opacity 0.5s ease-out, transform 0.5s ease-out" }
+    : { opacity: 0, ...(withSlide ? { transform: "translateY(8px)" } : {}), pointerEvents: "none" as const, transition: "opacity 0.5s ease-out, transform 0.5s ease-out" };
 
 const activeJob = (location.state?.activeJob as ActiveJob | undefined) || null;
 const aiApplication = (location.state?.aiApplication as AIApplicationData | undefined) || null;
@@ -550,7 +550,7 @@ darauf zugeschnitten wird.
 
 
 <div style={{ ...docList, ...appVis(3, true) }}>
-{docs.map((doc) => (
+{docs.map((doc, idx) => (
 <button
 key={doc.id}
 type="button"
@@ -565,6 +565,10 @@ background:
 selectedDoc === doc.id
 ? "rgba(96,126,255,0.10)"
 : "rgba(255,255,255,0.03)",
+opacity: appReveal >= 3 ? 1 : 0,
+transform: appReveal >= 3 ? "translateY(0)" : "translateY(6px)",
+transition: "opacity 0.4s ease-out, transform 0.4s ease-out, border 0.2s ease, background 0.2s ease",
+transitionDelay: appReveal >= 3 ? `${idx * 80}ms` : "0ms",
 }}
 >
 <div style={docEyebrow}>{doc.eyebrow}</div>
@@ -673,7 +677,7 @@ Premium freischalten
 </aside>
 
 
-<div style={{ ...centerColumn, ...appVis(1) }}>
+<div style={{ ...centerColumn, ...appVis(1), ...(hubMode === "idle" ? { filter: "blur(4px)", opacity: 0.55 } : {}), transition: "opacity 0.5s ease-out, filter 0.4s ease, transform 0.5s ease-out" }}>
 <div style={panelLarge}>
 <div style={docHeader}>
 <div>
@@ -705,22 +709,20 @@ Premium freischalten
     {/* IDLE: Mode selection */}
     {hubMode === "idle" && (
       <div style={chooserWrap}>
-        <div style={{ filter: "blur(4px)", opacity: 0.6, transition: "filter 0.4s ease, opacity 0.4s ease" }}>
-          <div style={chooserTopMini}>Nina</div>
-          <div style={chooserTopTextClean}>
-            Nina hilft dir, deine Bewerbungsunterlagen zu erstellen, zu verbessern und auf den Job zuzuschneiden.
-          </div>
-          <div style={chooserCoreStage}>
-            <div style={chooserAmbientGlow} />
-            <div style={chooserCoreGlowLarge} />
-            <div style={chooserCoreGlowSoft} />
-            <div style={chooserRingOuter} />
-            <div style={chooserRingMid} />
-            <div style={chooserRingInner} />
-            <div style={chooserArcOuter} />
-            <div style={chooserArcInner} />
-            <div style={chooserCoreDotLarge} />
-          </div>
+        <div style={chooserTopMini}>Nina</div>
+        <div style={chooserTopTextClean}>
+          Nina hilft dir, deine Bewerbungsunterlagen zu erstellen, zu verbessern und auf den Job zuzuschneiden.
+        </div>
+        <div style={chooserCoreStage}>
+          <div style={chooserAmbientGlow} />
+          <div style={chooserCoreGlowLarge} />
+          <div style={chooserCoreGlowSoft} />
+          <div style={chooserRingOuter} />
+          <div style={chooserRingMid} />
+          <div style={chooserRingInner} />
+          <div style={chooserArcOuter} />
+          <div style={chooserArcInner} />
+          <div style={chooserCoreDotLarge} />
         </div>
         <div style={modeRow}>
           <button type="button" onClick={() => setHubMode("write")} onMouseEnter={() => setHoveredButton("idle-write")} onMouseLeave={() => setHoveredButton(null)} style={idleWriteHovered ? modeButtonHover : modeButtonBase}>
