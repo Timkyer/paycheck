@@ -776,30 +776,7 @@ style={idleVoiceHovered ? modeButtonHover : modeButtonBase}
 
 
 {hubMode === "write" && (
-<div style={revealedWrap}>
-<div style={writeHeader}>
-<div style={writeCoreWrap}>
-<div style={writeCoreGlow} />
-<div style={writeRingA} />
-<div style={writeRingB} />
-<div style={writeArcA} />
-<div style={writeArcB} />
-<div style={writeCoreDot} />
-</div>
-
-
-<div>
-<div style={panelEyebrow}>WRITE MODE</div>
-<div style={panelTitle}>Mit Nina schreiben</div>
-<div style={writeShortText}>
-Sag Nina konkret, was verbessert werden soll. Je
-präziser du bist, desto stärker kann Nina deine
-Bewerbung auf Wirkung, Klarheit, Fit und Job-Relevanz
-schärfen.
-</div>
-</div>
-</div>
-
+<div style={{ ...revealedWrap, paddingTop: "20px" }}>
 
 {/* Conversation messages */}
 {appMessages.length > 0 && (
@@ -883,10 +860,9 @@ style={writeVoiceHovered ? actionButtonHover : actionButtonBase}
 
 
 {hubMode === "voice" && (
-<div style={voiceOnlyWrap}>
+<div style={{ ...voiceOnlyWrap, paddingTop: "60px", minHeight: "auto" }}>
 <div style={voiceTopLabel}>VOICE MODE</div>
 <div style={voiceCoreTitle}>Nina Core</div>
-
 
 <div style={voiceCoreStage}>
 <div style={coreSideGlow} />
