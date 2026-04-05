@@ -679,95 +679,95 @@ Premium freischalten
 
 
 <aside style={rightColumn}>
-<div style={panelRight}>
-
-  {/* Header */}
-  <div style={{ marginBottom: "12px" }}>
-    <div style={{ color: "rgba(154,182,255,0.85)", fontSize: "10px", letterSpacing: "0.10em", fontWeight: 700, marginBottom: "5px" }}>NINA CORE</div>
-    <div style={{ fontSize: "18px", fontWeight: 700, color: "rgba(240,245,255,0.94)", marginBottom: "6px" }}>Nina Core</div>
-    <div style={{ fontSize: "13px", color: "rgba(255,255,255,0.45)", lineHeight: 1.55 }}>
-      {hubMode === "voice"
-        ? "Sprich natürlich. Nina versteht dich und hilft dir in Echtzeit."
-        : "Nina helps you generate, improve and control your applications. Be clear and specific."}
-    </div>
-  </div>
-
-  {/* Mode toggle */}
-  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginBottom: "14px" }}>
-    <button type="button" onClick={() => setHubMode("write")} style={{
-      padding: "9px 14px", borderRadius: "12px", cursor: "pointer", fontSize: "13px", fontWeight: 600,
-      border: hubMode !== "voice" ? "1px solid rgba(128,160,255,0.22)" : "1px solid rgba(255,255,255,0.07)",
-      background: hubMode !== "voice" ? "rgba(96,126,255,0.10)" : "rgba(255,255,255,0.03)",
-      color: hubMode !== "voice" ? "rgba(220,232,255,0.92)" : "rgba(255,255,255,0.55)",
-    }}>Write</button>
-    <button type="button" onClick={() => setHubMode("voice")} style={{
-      padding: "9px 14px", borderRadius: "12px", cursor: "pointer", fontSize: "13px", fontWeight: 600,
-      display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px",
-      border: hubMode === "voice" ? "1px solid rgba(128,160,255,0.22)" : "1px solid rgba(255,255,255,0.07)",
-      background: hubMode === "voice" ? "rgba(96,126,255,0.10)" : "rgba(255,255,255,0.03)",
-      color: hubMode === "voice" ? "rgba(220,232,255,0.92)" : "rgba(255,255,255,0.55)",
-    }}><MiniWaveIcon /> Speak</button>
-  </div>
-
-  {hubMode === "voice" ? (
-    /* Voice Mode */
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "16px", minHeight: "300px" }}>
-      <div style={{ position: "relative", width: "120px", height: "120px", display: "grid", placeItems: "center" }}>
-        <div style={{ position: "absolute", width: "160px", height: "160px", borderRadius: "50%", background: "radial-gradient(circle, rgba(84,122,255,0.16), transparent 68%)", filter: "blur(10px)" }} />
-        <div style={{ position: "absolute", width: "120px", height: "120px", borderRadius: "50%", border: "1px solid rgba(146,178,255,0.14)" }} />
-        <div style={{ position: "absolute", width: "80px", height: "80px", borderRadius: "50%", border: "1px solid rgba(146,178,255,0.10)" }} />
-        <div style={{ position: "relative", zIndex: 2, width: "28px", height: "28px", borderRadius: "50%", background: "radial-gradient(circle at 30% 30%, #fff, #d6e5ff 34%, #88adff 68%, #4b72ff 100%)", boxShadow: "0 0 24px rgba(111,156,255,0.5)" }} />
-      </div>
-      <div style={{ color: "rgba(200,218,255,0.80)", fontSize: "14px", fontWeight: 600 }}>Nina hört zu</div>
-    </div>
-  ) : (
-    /* Write Mode — chat area */
-    <div style={{ flex: 1, overflowY: "auto", display: "grid", gap: "8px", alignContent: "start", paddingRight: "4px", marginBottom: "12px", minHeight: "200px" }}>
-      {appMessages.length === 0 ? (
-        <div style={{ color: "rgba(255,255,255,0.25)", fontSize: "13px", padding: "24px 0", textAlign: "center" }}>Starte ein Gespräch mit Nina...</div>
-      ) : appMessages.map((msg, i) => (
-        <div key={i} style={{
-          padding: "10px 14px", borderRadius: msg.role === "user" ? "14px 14px 6px 14px" : "14px 14px 14px 6px",
-          fontSize: "14px", lineHeight: 1.55, whiteSpace: "pre-wrap" as const,
-          ...(msg.role === "user"
-            ? { background: "linear-gradient(135deg, rgba(232,241,255,0.10), rgba(210,226,255,0.05))", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.88)", marginLeft: "16px" }
-            : { background: "linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))", border: "1px solid rgba(255,255,255,0.06)", color: "rgba(245,248,255,0.86)", marginRight: "16px" }
-          ),
-        }}>
-          <div style={{ fontSize: "9px", fontWeight: 700, letterSpacing: "0.08em", color: msg.role === "user" ? "rgba(160,188,255,0.5)" : "rgba(160,188,255,0.7)", marginBottom: "3px" }}>
-            {msg.role === "user" ? "DU" : "NINA"}
+  <div style={panelRight}>
+    {hubMode !== "voice" ? (
+      <div style={rightWriteShell}>
+        <div style={rightTopBlock}>
+          <div style={writeHeader}>
+            <div style={writeCoreWrap}>
+              <div style={writeCoreGlow} />
+              <div style={writeRingA} />
+              <div style={writeRingB} />
+              <div style={writeArcA} />
+              <div style={writeArcB} />
+              <div style={writeCoreDot} />
+            </div>
+            <div>
+              <div style={panelEyebrow}>WRITE MODE</div>
+              <div style={panelTitle}>Mit Nina schreiben</div>
+              <div style={writeShortText}>
+                Nina hilft dir, deine Bewerbungsunterlagen zu erstellen, zu verbessern und auf den Job zuzuschneiden.
+              </div>
+            </div>
           </div>
-          {msg.text}
+
+          {/* Chat messages */}
+          {appMessages.length > 0 && (
+            <div style={{ maxHeight: "320px", overflowY: "auto", display: "grid", gap: "8px", marginTop: "14px", padding: "4px 0" }}>
+              {appMessages.map((msg, i) => (
+                <div key={i} style={{
+                  padding: "10px 14px",
+                  borderRadius: msg.role === "user" ? "14px 14px 6px 14px" : "14px 14px 14px 6px",
+                  fontSize: "14px", lineHeight: 1.55, whiteSpace: "pre-wrap" as const,
+                  ...(msg.role === "user"
+                    ? { background: "linear-gradient(135deg, rgba(232,241,255,0.10), rgba(210,226,255,0.05))", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.88)" }
+                    : { background: "linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))", border: "1px solid rgba(255,255,255,0.06)", color: "rgba(245,248,255,0.86)" }
+                  ),
+                }}>
+                  <div style={{ fontSize: "9px", fontWeight: 700, letterSpacing: "0.08em", color: msg.role === "user" ? "rgba(160,188,255,0.5)" : "rgba(160,188,255,0.7)", marginBottom: "3px" }}>
+                    {msg.role === "user" ? "DU" : "NINA"}
+                  </div>
+                  {msg.text}
+                </div>
+              ))}
+              <div ref={appMessagesEndRef} />
+            </div>
+          )}
         </div>
-      ))}
-      <div ref={appMessagesEndRef} />
-    </div>
-  )}
 
-  {/* Input — always visible at bottom */}
-  <div style={{ display: "grid", gap: "8px", marginTop: "auto" }}>
-    <textarea
-      value={coachInput}
-      onChange={(e) => { setCoachInput(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }}
-      placeholder={hubMode === "voice" ? "Lieber schreiben?" : "Beschreibe, was Nina tun soll..."}
-      rows={1}
-      onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSendToNina(); } }}
-      style={{
-        width: "100%", resize: "none", minHeight: "42px", maxHeight: "100px",
-        borderRadius: "14px", border: "1px solid rgba(255,255,255,0.08)",
-        background: "linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02))",
-        color: "white", padding: "11px 16px",
-        fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', sans-serif",
-        fontSize: "14px", fontWeight: 500, lineHeight: 1.5, letterSpacing: "-0.01em",
-        outline: "none", overflow: "hidden",
-      }}
-    />
-    <button type="button" style={{ ...primaryButtonWide, padding: "12px 16px", fontSize: "13px" }} onClick={handleSendToNina} disabled={isLoading}>
-      {isLoading ? "Nina arbeitet..." : "Senden"}
-    </button>
+        <div style={coachInputWrap}>
+          <textarea
+            value={coachInput}
+            onChange={(e) => { setCoachInput(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }}
+            placeholder="Was soll Nina für dich tun?"
+            rows={1}
+            style={coachTextarea}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSendToNina(); } }}
+          />
+          <button type="button" style={primaryButtonWide} onClick={handleSendToNina} disabled={isLoading}>
+            {isLoading ? "Nina analysiert ..." : "An Nina senden"}
+          </button>
+          <button type="button" onClick={() => setHubMode("voice")} onMouseEnter={() => setHoveredButton("write-voice")} onMouseLeave={() => setHoveredButton(null)} style={writeVoiceHovered ? actionButtonHover : actionButtonBase}>
+            <MiniWaveIcon />
+            <span style={{ fontSize: "15.5px" }}>Mit Nina sprechen</span>
+          </button>
+        </div>
+      </div>
+    ) : (
+      <div style={voiceOnlyWrap}>
+        <div style={voiceTopLabel}>VOICE MODE</div>
+        <div style={voiceCoreTitle}>Nina Core</div>
+        <div style={voiceCoreStage}>
+          <div style={coreSideGlow} />
+          <div style={coreAura} />
+          <div style={coreGlowSoft} />
+          <div style={coreGlowStrong} />
+          <div style={coreRingOuter} />
+          <div style={coreRingMid} />
+          <div style={coreRingInner} />
+          <div style={coreArcA} />
+          <div style={coreArcB} />
+          <div style={coreDot} />
+        </div>
+        <div style={voiceInfoText}>
+          Sprich mit Nina, wenn du Fragen hast oder Hilfe bei deiner Bewerbung brauchst. Neue Inhalte werden direkt sichtbar.
+        </div>
+        <button type="button" onClick={() => setHubMode("write")} onMouseEnter={() => setHoveredButton("voice-back")} onMouseLeave={() => setHoveredButton(null)} style={voiceBackHovered ? actionButtonHover : actionButtonBase}>
+          Zurück zum Schreiben
+        </button>
+      </div>
+    )}
   </div>
-
-</div>
 </aside>
 </section>
 </main>
@@ -1098,14 +1098,12 @@ boxShadow:
 const panelRight: React.CSSProperties = {
 borderRadius: "30px",
 padding: "22px",
-minHeight: "580px",
+minHeight: "840px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
 "linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))",
 boxShadow:
 "0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
-display: "flex",
-flexDirection: "column",
 };
 
 
