@@ -306,6 +306,20 @@ return (
 {!focusMode ? (
 <aside style={leftSidebar(false)}>
 
+{/* Chat/Write panel — top of left sidebar */}
+<div style={{ ...sidebarCard, ...introVis(5) }}>
+  <div style={sidebarEyebrow}>NINA CHAT</div>
+  <div style={sidebarTitle}>Mit Nina schreiben</div>
+  <div style={{ display: "grid", gap: "10px", marginTop: "8px" }}>
+    <button type="button" onClick={() => navigate("/chat")} style={{ width: "100%", border: "none", borderRadius: "14px", padding: "13px 16px", background: "linear-gradient(135deg, rgba(121,154,255,0.96), rgba(75,109,241,0.82))", color: "white", cursor: "pointer", fontSize: "13px", fontWeight: 700 }}>
+      Zum Chat
+    </button>
+    <button type="button" onClick={handleStartVoice} style={{ width: "100%", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "14px", padding: "12px 16px", background: "rgba(255,255,255,0.04)", color: "rgba(255,255,255,0.70)", cursor: "pointer", fontSize: "13px", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
+      Mit Nina sprechen
+    </button>
+  </div>
+</div>
+
 {/* Letzte Gespräche — staggered intro, always visible */}
 <div style={{ ...sidebarCard, ...introVis(5), transitionDelay: introStage >= 5 ? "0ms" : "0ms" }}>
   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>

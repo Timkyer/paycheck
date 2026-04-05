@@ -699,39 +699,7 @@ transition: "0.35s ease",
 
 
 <div style={chooserTopTextClean}>
-{nina.generating ? "Nina generiert..." : "Nina schärft hier deinen Lebenslauf, dein Anschreiben und deine Interviewvorbereitung direkt auf Wirkung, Klarheit und Job-Fit."}
-</div>
-
-<div style={{ display: "grid", gap: "6px", marginBottom: "16px", width: "100%" }}>
-  {[
-    { key: "cv" as const, label: "Lebenslauf erstellen" },
-    { key: "coverLetter" as const, label: "Anschreiben erstellen" },
-    { key: "interviewPrep" as const, label: "Interview vorbereiten" },
-    { key: "strategy" as const, label: "Strategie erstellen" },
-  ].map((item) => (
-    <button
-      key={item.key}
-      type="button"
-      disabled={nina.generating}
-      onClick={() => handleGenerate(item.key)}
-      style={{
-        width: "100%",
-        textAlign: "left",
-        padding: "10px 14px",
-        borderRadius: "12px",
-        border: "1px solid rgba(255,255,255,0.07)",
-        background: nina.drafts[item.key] ? "rgba(100,180,140,0.06)" : "rgba(255,255,255,0.03)",
-        color: "rgba(255,255,255,0.82)",
-        cursor: nina.generating ? "wait" : "pointer",
-        fontSize: "13px",
-        fontWeight: 600,
-        opacity: nina.generating ? 0.5 : 1,
-        transition: "all 0.2s ease",
-      }}
-    >
-      {nina.drafts[item.key] ? `✓ ${item.label}` : item.label}
-    </button>
-  ))}
+{nina.generating ? "Nina generiert..." : "Nina schärft deinen Lebenslauf, dein Anschreiben und mehr."}
 </div>
 
 
@@ -860,7 +828,7 @@ style={writeVoiceHovered ? actionButtonHover : actionButtonBase}
 
 
 {hubMode === "voice" && (
-<div style={{ ...voiceOnlyWrap, paddingTop: "60px", minHeight: "auto" }}>
+<div style={{ ...voiceOnlyWrap, paddingTop: "40px", minHeight: "auto", display: "flex", flexDirection: "column" as const, alignItems: "center", justifyContent: "center" }}>
 <div style={voiceTopLabel}>VOICE MODE</div>
 <div style={voiceCoreTitle}>Nina Core</div>
 
