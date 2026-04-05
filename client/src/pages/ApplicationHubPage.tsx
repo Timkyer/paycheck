@@ -1866,6 +1866,26 @@ const jobActionInlineLink: React.CSSProperties = {
 
 
 
+const rightWriteShell: React.CSSProperties = {
+  minHeight: "796px",
+  display: "grid",
+  gridTemplateRows: "auto 1fr",
+};
+
+const rightTopBlock: React.CSSProperties = {
+  display: "grid",
+  alignContent: "start",
+  gap: "8px",
+};
+
+const voiceInfoText: React.CSSProperties = {
+  color: "rgba(255,255,255,0.66)",
+  fontSize: "14px",
+  lineHeight: 1.7,
+  maxWidth: "292px",
+  marginBottom: "16px",
+};
+
 const voiceOnlyWrap: React.CSSProperties = {
 display: "grid",
 alignContent: "start",
