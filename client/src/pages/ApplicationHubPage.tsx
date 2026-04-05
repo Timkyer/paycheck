@@ -1188,12 +1188,14 @@ boxShadow:
 const panelRight: React.CSSProperties = {
 borderRadius: "30px",
 padding: "22px",
-minHeight: "840px",
+minHeight: "580px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
 "linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))",
 boxShadow:
 "0 24px 100px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
+display: "flex",
+flexDirection: "column",
 };
 
 
@@ -1509,10 +1511,14 @@ color: "rgba(255,255,255,0.86)",
 
 
 const chooserWrap: React.CSSProperties = {
-display: "grid",
-justifyItems: "center",
+display: "flex",
+flexDirection: "column",
+alignItems: "center",
+justifyContent: "space-between",
 textAlign: "center",
-paddingTop: "16px",
+paddingTop: "24px",
+paddingBottom: "16px",
+flex: 1,
 };
 
 
@@ -1663,7 +1669,7 @@ display: "grid",
 gridTemplateColumns: "1fr 1fr",
 gap: "10px",
 width: "100%",
-marginBottom: "16px",
+marginTop: "auto",
 };
 
 
