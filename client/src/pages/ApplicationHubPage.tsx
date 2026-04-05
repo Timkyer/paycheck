@@ -680,7 +680,39 @@ Premium freischalten
 
 <aside style={rightColumn}>
   <div style={panelRight}>
-    {hubMode !== "voice" ? (
+
+    {/* IDLE: Mode selection */}
+    {hubMode === "idle" && (
+      <div style={chooserWrap}>
+        <div style={chooserTopMini}>Nina</div>
+        <div style={chooserTopTextClean}>
+          Nina hilft dir, deine Bewerbungsunterlagen zu erstellen, zu verbessern und auf den Job zuzuschneiden.
+        </div>
+        <div style={chooserCoreStage}>
+          <div style={chooserAmbientGlow} />
+          <div style={chooserCoreGlowLarge} />
+          <div style={chooserCoreGlowSoft} />
+          <div style={chooserRingOuter} />
+          <div style={chooserRingMid} />
+          <div style={chooserRingInner} />
+          <div style={chooserArcOuter} />
+          <div style={chooserArcInner} />
+          <div style={chooserCoreDotLarge} />
+        </div>
+        <div style={modeRow}>
+          <button type="button" onClick={() => setHubMode("write")} onMouseEnter={() => setHoveredButton("idle-write")} onMouseLeave={() => setHoveredButton(null)} style={idleWriteHovered ? modeButtonHover : modeButtonBase}>
+            Schreiben
+          </button>
+          <button type="button" onClick={() => setHubMode("voice")} onMouseEnter={() => setHoveredButton("idle-voice")} onMouseLeave={() => setHoveredButton(null)} style={idleVoiceHovered ? modeButtonHover : modeButtonBase}>
+            <MiniWaveIcon />
+            <span>Sprechen</span>
+          </button>
+        </div>
+      </div>
+    )}
+
+    {/* WRITE: Chat mode */}
+    {hubMode === "write" && (
       <div style={rightWriteShell}>
         <div style={rightTopBlock}>
           <div style={writeHeader}>
@@ -696,12 +728,11 @@ Premium freischalten
               <div style={panelEyebrow}>WRITE MODE</div>
               <div style={panelTitle}>Mit Nina schreiben</div>
               <div style={writeShortText}>
-                Nina hilft dir, deine Bewerbungsunterlagen zu erstellen, zu verbessern und auf den Job zuzuschneiden. Für das beste Ergebnis beschreibe dein Ziel, deine Erfahrung und was genau du von Nina brauchst so klar wie möglich.
+                Für das beste Ergebnis beschreibe dein Ziel, deine Erfahrung und was genau du von Nina brauchst so klar wie möglich.
               </div>
             </div>
           </div>
 
-          {/* Chat messages */}
           {appMessages.length > 0 && (
             <div style={{ maxHeight: "320px", overflowY: "auto", display: "grid", gap: "8px", marginTop: "14px", padding: "4px 0" }}>
               {appMessages.map((msg, i) => (
@@ -711,8 +742,7 @@ Premium freischalten
                   fontSize: "14px", lineHeight: 1.55, whiteSpace: "pre-wrap" as const,
                   ...(msg.role === "user"
                     ? { background: "linear-gradient(135deg, rgba(232,241,255,0.10), rgba(210,226,255,0.05))", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.88)" }
-                    : { background: "linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))", border: "1px solid rgba(255,255,255,0.06)", color: "rgba(245,248,255,0.86)" }
-                  ),
+                    : { background: "linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))", border: "1px solid rgba(255,255,255,0.06)", color: "rgba(245,248,255,0.86)" }),
                 }}>
                   <div style={{ fontSize: "9px", fontWeight: 700, letterSpacing: "0.08em", color: msg.role === "user" ? "rgba(160,188,255,0.5)" : "rgba(160,188,255,0.7)", marginBottom: "3px" }}>
                     {msg.role === "user" ? "DU" : "NINA"}
@@ -726,25 +756,21 @@ Premium freischalten
         </div>
 
         <div style={coachInputWrap}>
-          <textarea
-            value={coachInput}
-            onChange={(e) => { setCoachInput(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }}
-            placeholder="Was soll Nina für dich tun?"
-            rows={1}
-            style={coachTextarea}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSendToNina(); } }}
-          />
+          <textarea value={coachInput} onChange={(e) => { setCoachInput(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }} placeholder="Was soll Nina für dich tun?" rows={1} style={coachTextarea} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSendToNina(); } }} />
           <button type="button" style={primaryButtonWide} onClick={handleSendToNina} disabled={isLoading}>
             {isLoading ? "Nina analysiert ..." : "An Nina senden"}
           </button>
           <button type="button" onClick={() => setHubMode("voice")} onMouseEnter={() => setHoveredButton("write-voice")} onMouseLeave={() => setHoveredButton(null)} style={writeVoiceHovered ? actionButtonHover : actionButtonBase}>
             <MiniWaveIcon />
-            <span style={{ fontSize: "15.5px" }}>Mit Nina sprechen</span>
+            <span style={{ fontSize: "14px" }}>Mit Nina sprechen</span>
           </button>
         </div>
       </div>
-    ) : (
-      <div style={voiceOnlyWrap}>
+    )}
+
+    {/* VOICE: Speaking mode — compact */}
+    {hubMode === "voice" && (
+      <div style={{ ...voiceOnlyWrap, minHeight: "auto", paddingBottom: "16px" }}>
         <div style={voiceTopLabel}>VOICE MODE</div>
         <div style={voiceCoreTitle}>Nina Core</div>
         <div style={voiceCoreStage}>
@@ -760,13 +786,14 @@ Premium freischalten
           <div style={coreDot} />
         </div>
         <div style={voiceInfoText}>
-          Sprich mit Nina, wenn du Fragen hast oder Hilfe bei deiner Bewerbung brauchst. Neue Inhalte werden direkt sichtbar.
+          Sprich mit Nina — sie hilft dir bei deiner Bewerbung in Echtzeit.
         </div>
         <button type="button" onClick={() => setHubMode("write")} onMouseEnter={() => setHoveredButton("voice-back")} onMouseLeave={() => setHoveredButton(null)} style={voiceBackHovered ? actionButtonHover : actionButtonBase}>
           Zurück zum Schreiben
         </button>
       </div>
     )}
+
   </div>
 </aside>
 </section>
