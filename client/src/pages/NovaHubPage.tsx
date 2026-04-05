@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import Navbar from "../components/layout/Navbar";
 import { useAuth } from "../context/AuthContext";
+import { speak, stopSpeaking, isOnboardingCompleted, setOnboardingCompleted } from "../services/voice";
 
 type JobItem = {
 id: string;
@@ -42,76 +43,117 @@ label: string;
 
 export default function NovaHubPage() {
 const navigate = useNavigate();
+const [searchParams, setSearchParams] = useSearchParams();
 const { user } = useAuth();
 const isPremium = !!user?.isPremium;
 
 const [query, setQuery] = useState("");
 const [hasSearched, setHasSearched] = useState(false);
+const [convExpanded, setConvExpanded] = useState(false);
+const [appHubExpanded, setAppHubExpanded] = useState(false);
 const [focusMode, setFocusMode] = useState(false);
 
 const [liveStage, setLiveStage] = useState<LiveStage>("listening");
 const [livePulse, setLivePulse] = useState(0);
 
-const liveSignals: LiveSignal[] = [
-{
-id: "s1",
-label: "Audio",
-value: liveStage === "listening" ? "wird erfasst" : "erkannt",
-},
-{
-id: "s2",
-label: "Intent",
-value:
-liveStage === "thinking"
-? "wird analysiert"
-: liveStage === "matching" ||
-liveStage === "profile" ||
-liveStage === "market"
-? "verstanden"
-: "wartet",
-},
-{
-id: "s3",
-label: "Profil",
-value:
-liveStage === "profile" || liveStage === "market"
-? "wird aufgebaut"
-: "vorbereitet",
-},
-{
-id: "s4",
-label: "Markt",
-value: liveStage === "market" ? "wird gescannt" : "bereit",
-},
-];
+// ── Cinematic intro system (first-time + welcome-back) ──
+// introStage: 0=core only, 1=left, 2=right, 3=buttons, 4=done
+const introModeRef = useRef<"first_time" | "welcome_back">(!isOnboardingCompleted() ? "first_time" : "welcome_back");
+// introStage: 0=core, 1=text, 2=right1, 3=right2, 4=right3, 5=left, 6=buttons, 7=done
+const initialVoiceEntry = useRef(searchParams.get("voice") === "1");
+const [introStage, setIntroStage] = useState(initialVoiceEntry.current ? 7 : 0);
+const introStarted = useRef(initialVoiceEntry.current);
+const isIntroActive = introStage < 7 && !focusMode;
 
-const liveJobs: LiveJobPreview[] = [
-{
-id: "j1",
-title: "UX Designer Remote",
-company: "Orbit Studio",
-match: "96%",
-},
-{
-id: "j2",
-title: "Growth Marketing Associate",
-company: "Nina Scale",
-match: "92%",
-},
-{
-id: "j3",
-title: "Frontend Developer",
-company: "Blue Systems",
-match: "94%",
-},
+// Helper: speak with console logging for debugging
+async function introSpeak(text: string, fallbackMs: number) {
+  console.log("[intro] TTS request:", text.slice(0, 40) + "...");
+  try {
+    await speak(text);
+    console.log("[intro] TTS playback completed");
+  } catch (err) {
+    console.warn("[intro] TTS failed, using fallback delay:", err);
+    await new Promise((r) => setTimeout(r, fallbackMs));
+  }
+}
+
+useEffect(() => {
+  if (introStarted.current || focusMode) return;
+  introStarted.current = true;
+  const name = user?.firstName || "";
+  const mode = introModeRef.current;
+  console.log("[intro] Starting mode:", mode, "| user:", name || "(no name)");
+
+  // 0.75s boot, then ~2s smooth cascade
+  const b = 750;
+  if (mode === "first_time") {
+    setTimeout(() => introSpeak(`Hallo${name ? ` ${name}` : ""}, schön dass wir uns endlich kennenlernen.`, 1800), b);
+    setTimeout(() => setIntroStage(1), b + 0);          // welcome text
+    setTimeout(() => setIntroStage(2), b + 400);         // right panel 1
+    setTimeout(() => setIntroStage(3), b + 550);         // right panel 2
+    setTimeout(() => setIntroStage(4), b + 700);         // right panel 3
+    setTimeout(() => setIntroStage(5), b + 900);         // left sidebar
+    setTimeout(() => setIntroStage(6), b + 1300);        // buttons
+    setTimeout(() => { setOnboardingCompleted(); setIntroStage(7); }, b + 2000);
+  } else {
+    setTimeout(() => introSpeak(name ? `Willkommen zurück, ${name}.` : `Willkommen zurück.`, 1000), b);
+    setTimeout(() => setIntroStage(1), b + 0);           // welcome text
+    setTimeout(() => setIntroStage(2), b + 300);         // right panel 1
+    setTimeout(() => setIntroStage(3), b + 430);         // right panel 2
+    setTimeout(() => setIntroStage(4), b + 560);         // right panel 3
+    setTimeout(() => setIntroStage(5), b + 750);         // left sidebar
+    setTimeout(() => setIntroStage(6), b + 1100);        // buttons
+    setTimeout(() => setIntroStage(7), b + 1700);        // done
+  }
+
+  return () => { stopSpeaking(); };
+}, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+// Panel/element visibility — fade only, no vertical movement
+const introVis = (minStage: number, withSlide = false): React.CSSProperties =>
+  introStage >= minStage
+    ? { opacity: 1, transform: "translateY(0)", transition: "opacity 0.6s ease-out, transform 0.5s ease-out" }
+    : { opacity: 0, pointerEvents: "none" as const, ...(withSlide ? { transform: "translateY(6px)" } : {}), transition: "opacity 0.6s ease-out, transform 0.5s ease-out" };
+
+// ── Real data from localStorage ──
+const storedProfile = useMemo(() => {
+  try { const r = localStorage.getItem("nina_user_profile"); return r ? JSON.parse(r) : {}; }
+  catch { return {}; }
+}, [focusMode]);
+
+const realConversations = useMemo(() => {
+  try {
+    const r = localStorage.getItem("nina_conversations");
+    if (!r) return [];
+    return JSON.parse(r)
+      .sort((a: any, b: any) => (b.updatedAt || "").localeCompare(a.updatedAt || ""))
+      .slice(0, 4)
+      .map((c: any) => ({ id: c.id, title: c.title || "Gespräch", subtitle: `${c.messages?.length || 0} Nachrichten` }));
+  } catch { return []; }
+}, [focusMode]);
+
+const profileFields = ["background", "likes", "dislikes", "workStyle", "constraints", "goal"];
+const filledFields = profileFields.filter((f) => {
+  const v = storedProfile[f];
+  return v !== null && v !== undefined && (!Array.isArray(v) || v.length > 0);
+});
+const profileProgress = Math.min(100, Math.round((filledFields.length / profileFields.length) * 100));
+const hasEnoughForJobs = filledFields.length >= 3;
+
+const realDirections = (storedProfile.goal || []) as string[];
+const realStrengths = (storedProfile.likes || []) as string[];
+
+const liveSignals: LiveSignal[] = [
+  { id: "s1", label: "Profil", value: `${filledFields.length}/6 Felder` },
+  { id: "s2", label: "Richtung", value: realDirections.length > 0 ? realDirections[0] : "offen" },
+  { id: "s3", label: "Stärken", value: realStrengths.length > 0 ? `${realStrengths.length} erkannt` : "offen" },
+  { id: "s4", label: "Status", value: hasEnoughForJobs ? "bereit" : "sammelt" },
 ];
 
 const liveProfilePoints: LiveProfilePoint[] = [
-{ id: "p1", label: "Kommunikation" },
-{ id: "p2", label: "Kreativität" },
-{ id: "p3", label: "Struktur" },
-{ id: "p4", label: "Remote Fit" },
-];
+  ...realStrengths.slice(0, 2).map((s, i) => ({ id: `ps${i}`, label: s })),
+  ...realDirections.slice(0, 2).map((d, i) => ({ id: `pd${i}`, label: d })),
+].slice(0, 4);
 
 const jobs = useMemo(() => {
 const base = buildMockJobs(query);
@@ -129,9 +171,23 @@ locked: index > 0,
 }));
 }, [query, isPremium]);
 
+const location = useLocation();
+
+// Reset to default view on every navigation to this page (unless ?voice=1)
 useEffect(() => {
-window.scrollTo(0, 0);
-}, []);
+  window.scrollTo(0, 0);
+  const hasVoiceParam = searchParams.get("voice") === "1";
+  if (hasVoiceParam) {
+    // Skip intro, auto-trigger voice mode
+    setIntroStage(7);
+    introStarted.current = true;
+    setSearchParams({}, { replace: true });
+    setTimeout(() => handleStartVoice(), 150);
+  } else {
+    setVoiceMode(false);
+    setFocusMode(false);
+  }
+}, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
 useEffect(() => {
 if (!focusMode) {
@@ -173,28 +229,7 @@ clearTimeout(t4);
 };
 }, [focusMode]);
 
-const recentConversations: ConversationItem[] = [
-{
-id: "c1",
-title: "Marketing Karriere",
-subtitle: "Letzte Analyse fortsetzen",
-},
-{
-id: "c2",
-title: "Remote UX Jobs",
-subtitle: "Gespeicherte Richtung öffnen",
-},
-{
-id: "c3",
-title: "Sales & Business",
-subtitle: "Vorheriges Gespräch laden",
-},
-{
-id: "c4",
-title: "Profil verbessern",
-subtitle: "Nina Empfehlung ansehen",
-},
-];
+const recentConversations: ConversationItem[] = realConversations;
 
 function handleSearch(e: React.FormEvent) {
 e.preventDefault();
@@ -208,17 +243,53 @@ function handlePremiumClick() {
 navigate("/premium");
 }
 
+// ── Voice mode state ──
+const [voiceMode, setVoiceMode] = useState(false);
+// btnT: 0=idle, 1=shift+fade-secondary, 2=collapse-secondary(centers primary), 3=scale+fade-primary
+const [btnT, setBtnT] = useState(0);
+// panelFade: 1=visible, 0=faded out
+const [panelFade, setPanelFade] = useState(1);
+const [voiceAppExpanded, setVoiceAppExpanded] = useState(false);
+const [nhAppExpanded, setNhAppExpanded] = useState(false);
+
 function handleStartVoice() {
-setFocusMode(true);
-window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  // Button animation
+  setBtnT(1);
+  setTimeout(() => setBtnT(2), 450);
+  setTimeout(() => setBtnT(3), 950);
+  // Right panel fade-out (left stays, Application Hub expands)
+  setTimeout(() => setPanelFade(0), 800);
+  // After right faded: swap right content + activate voice mode (triggers left App Hub expansion)
+  setTimeout(() => {
+    setBtnT(0);
+    setVoiceMode(true);
+  }, 1300);
+  // Right panel fade back in with new content
+  setTimeout(() => setPanelFade(1), 1450);
 }
 
+// Auto-trigger voice mode when arriving from Chat Page
+useEffect(() => {
+  if (initialVoiceEntry.current) {
+    initialVoiceEntry.current = false;
+    // Small delay so the hub renders first, then the button animation plays
+    const t = setTimeout(() => handleStartVoice(), 150);
+    return () => clearTimeout(t);
+  }
+}, []); // eslint-disable-line react-hooks/exhaustive-deps
+
 function handleStartChat() {
-navigate("/chat");
+  navigate("/chat");
 }
 
 function handleOpenVoiceCall() {
-navigate("/voice");
+  setVoiceMode(true);
+}
+
+function handleExitVoice() {
+  setVoiceMode(false);
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function handleResetFocus() {
@@ -231,84 +302,98 @@ return (
 <Navbar />
 
 <main style={main}>
-<div style={layout(focusMode)}>
+<div style={layout(false)}>
 {!focusMode ? (
 <aside style={leftSidebar(false)}>
-<div style={sidebarCard}>
-<div style={sidebarEyebrow}>RECENT</div>
-<div style={sidebarTitle}>Letzte Gespräche</div>
-<div style={sidebarText}>
-Greife schnell auf frühere Nina-Verläufe zu und setze direkt da
-an, wo du aufgehört hast.
+
+{/* Letzte Gespräche — staggered intro, always visible */}
+<div style={{ ...sidebarCard, ...introVis(5), transitionDelay: introStage >= 5 ? "0ms" : "0ms" }}>
+  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+    <div><div style={sidebarEyebrow}>RECENT</div><div style={sidebarTitle}>Letzte Gespräche</div></div>
+    <button type="button" onClick={() => navigate("/chat")} style={{ background: "rgba(74,124,255,0.12)", border: "1px solid rgba(74,124,255,0.2)", borderRadius: "10px", padding: "6px 12px", color: "rgba(255,255,255,0.8)", cursor: "pointer", fontSize: "12px", fontWeight: 500 }}>+ Neu</button>
+  </div>
+  <div style={conversationList}>
+    {recentConversations.length === 0 ? (
+      <div style={{ color: "rgba(255,255,255,0.3)", fontSize: "13px", padding: "8px 0" }}>Noch keine Gespräche</div>
+    ) : recentConversations.map((item) => (
+      <button key={item.id} type="button" onClick={() => navigate("/chat")} style={conversationItem}>
+        <div style={conversationTitle}>{item.title}</div>
+        <div style={conversationSubtitle}>{item.subtitle}</div>
+      </button>
+    ))}
+  </div>
 </div>
 
-<div style={conversationList}>
-{recentConversations.map((item) => (
-<button
-key={item.id}
-type="button"
-onClick={() => navigate("/chat")}
-style={conversationItem}
->
-<div style={conversationTitle}>{item.title}</div>
-<div style={conversationSubtitle}>{item.subtitle}</div>
-</button>
-))}
-</div>
-</div>
-
-<div style={sidebarCard}>
-<div style={sidebarEyebrow}>ACCOUNT</div>
-<div style={sidebarTitle}>Dein Status</div>
-
-<div style={statusRow}>
-<span style={statusLabel}>Plan</span>
-<span style={statusValue}>
-{isPremium ? "Premium" : "Free"}
-</span>
-</div>
-
-<div style={statusRow}>
-<span style={statusLabel}>Profil</span>
-<span style={statusValue}>
-{user?.firstName
-? `${user.firstName} ${user.lastName || ""}`.trim()
-: "Nutzer"}
-</span>
-</div>
-
-<div style={statusRow}>
-<span style={statusLabel}>Ort</span>
-<span style={statusValue}>
-{user?.city || "Nicht gesetzt"}
-</span>
+{/* Application Hub — slides in when voiceMode activates */}
+<div style={{
+  borderRadius: "30px",
+  border: voiceMode ? "1px solid rgba(255,255,255,0.08)" : "1px solid transparent",
+  background: voiceMode ? "linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02))" : "transparent",
+  maxHeight: voiceMode ? "600px" : "0px",
+  padding: voiceMode ? "28px" : "0px 28px",
+  opacity: voiceMode ? 1 : 0,
+  overflow: "hidden",
+  transition: "max-height 0.65s cubic-bezier(0.33, 1, 0.68, 1), opacity 0.5s ease-out 0.1s, padding 0.65s cubic-bezier(0.33, 1, 0.68, 1), border-color 0.4s ease, background 0.4s ease",
+}}>
+  <div style={sidebarEyebrow}>APPLICATION HUB</div>
+  <div style={sidebarTitle}>Bewerbung & nächste Schritte</div>
+  <div style={sidebarText}>Hier unterstützt dich Nina bei Bewerbungen, Unterlagen und nächsten Schritten.</div>
+  {nhAppExpanded && (
+    <div style={{ display: "grid", gap: "6px", marginTop: "12px", marginBottom: "14px" }}>
+      {[
+        { num: "01", label: "LEBENSLAUF", title: "Optimierter CV" },
+        { num: "02", label: "ANSCHREIBEN", title: "Bewerbungsanschreiben" },
+        { num: "03", label: "PROFIL", title: "Profilzusammenfassung" },
+        { num: "04", label: "INTERVIEW", title: "Interview Vorbereitung" },
+      ].map((m) => (
+        <button key={m.num} type="button" onClick={() => navigate("/application-hub")} style={{ textAlign: "left", padding: "13px 14px", borderRadius: "14px", border: "1px solid rgba(255,255,255,0.07)", background: "linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.02))", color: "white", cursor: "pointer" }}>
+          <div style={{ color: "rgba(160,188,255,0.8)", fontSize: "11px", letterSpacing: "0.08em", marginBottom: "5px" }}>{m.num} · {m.label}</div>
+          <div style={{ fontSize: "15px", fontWeight: 700 }}>{m.title}</div>
+        </button>
+      ))}
+    </div>
+  )}
+  <button type="button" onClick={() => setNhAppExpanded((p) => !p)} style={{ width: "100%", border: "none", borderRadius: "14px", padding: "13px 16px", background: "linear-gradient(135deg, rgba(121,154,255,0.96), rgba(75,109,241,0.82))", color: "white", cursor: "pointer", fontSize: "13px", fontWeight: 700 }}>
+    {nhAppExpanded ? "Einklappen" : "Erstelle mir etwas"}
+  </button>
 </div>
 
-{!isPremium ? (
-<button
-type="button"
-onClick={handlePremiumClick}
-style={sidebarButton}
->
-Premium freischalten
-</button>
-) : (
-<button
-type="button"
-onClick={() => navigate("/profile")}
-style={sidebarButtonAlt}
->
-Profil öffnen
-</button>
-)}
+{/* Account — staggered intro (150ms after conversations), always visible, shifts down naturally */}
+<div style={{ ...sidebarCard, opacity: introStage >= 5 ? 1 : 0, transition: "opacity 0.6s ease-out 0.15s" }}>
+  <div style={sidebarEyebrow}>ACCOUNT</div>
+  <div style={sidebarTitle}>Dein Zugriff</div>
+  <div style={statusRow}><span style={statusLabel}>Plan</span><span style={statusValue}>{isPremium ? "Premium" : "Free"}</span></div>
+  <div style={statusRow}><span style={statusLabel}>Profil</span><span style={statusValue}>{user?.firstName ? `${user.firstName} ${user.lastName || ""}`.trim() : "Nutzer"}</span></div>
+  <div style={statusRow}><span style={statusLabel}>Ort</span><span style={statusValue}>{user?.city || "Nicht gesetzt"}</span></div>
+  {!isPremium ? (
+    <button type="button" onClick={handlePremiumClick} style={sidebarButton}>Premium freischalten</button>
+  ) : (
+    <button type="button" onClick={() => navigate("/profile")} style={sidebarButtonAlt}>Profil öffnen</button>
+  )}
 </div>
 </aside>
 ) : null}
 
 <div style={centerColumn}>
-<section style={heroCard(focusMode)}>
+<section style={{
+  ...heroCard(focusMode),
+  ...(!focusMode ? { minHeight: "740px", display: "flex", flexDirection: "column" as const, alignItems: "center", justifyContent: "flex-start", paddingTop: "80px" } : {}),
+  // Voice mode: fade out card background
+  ...(voiceMode && !focusMode ? {
+    background: "transparent",
+    border: "1px solid transparent",
+    boxShadow: "none",
+    transition: "background 0.5s ease-in-out, border-color 0.5s ease-in-out, box-shadow 0.5s ease-in-out",
+  } : !focusMode ? {
+    transition: "background 0.5s ease-in-out, border-color 0.5s ease-in-out, box-shadow 0.5s ease-in-out",
+  } : {}),
+}}>
 {!focusMode ? (
-<div style={heroTopBadge}>
+<div style={{
+  ...heroTopBadge,
+  transform: voiceMode ? "translateY(-12px)" : "translateY(0)",
+  transition: "transform 0.5s ease-in-out",
+}}>
 <span style={heroDot} />
 NINA CORE
 </div>
@@ -316,7 +401,11 @@ NINA CORE
 
 {!focusMode ? (
 <>
-<div style={coreWrap(false)}>
+<div style={{
+  ...coreWrap(false),
+  transform: voiceMode ? "scale(1.15)" : "scale(1)",
+  transition: "transform 0.5s ease-in-out",
+}}>
 <div style={animatedRing(290, 0.16, "0s")} />
 <div style={animatedRing(230, 0.13, "0.8s")} />
 <div style={animatedRing(174, 0.1, "1.5s")} />
@@ -334,146 +423,174 @@ NINA CORE
 <div style={coreCenter(false)} />
 </div>
 
-<h1 style={heroTitle}>Finde deinen nächsten Job mit Nina</h1>
+{voiceMode ? (
+  <>
+    <p style={{ ...heroText, marginTop: "24px", transform: "translateY(56px)", transition: "transform 0.5s ease-in-out" }}>Nina hört zu</p>
+    <button type="button" onClick={() => navigate("/chat")} style={{ marginTop: "16px", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "16px", padding: "12px 24px", background: "rgba(255,255,255,0.04)", color: "rgba(255,255,255,0.55)", cursor: "pointer", fontSize: "14px", fontWeight: 600, transform: "translateY(18px)", transition: "transform 0.5s ease-in-out" }}>
+      Lieber schreiben
+    </button>
 
-<p style={heroText}>
-Willkommen zurück
-{user?.firstName ? `, ${user.firstName}` : ""}. Beschreibe
-kurz, was du suchst, und Nina aktiviert direkt den nächsten
-Schritt für dich.
-</p>
-
-<form onSubmit={handleSearch} style={searchForm}>
-<input
-value={query}
-onChange={(e) => setQuery(e.target.value)}
-placeholder="z. B. Marketing in Berlin, UX Design Remote oder Frontend Developer"
-style={searchInput}
-/>
-<button type="submit" style={searchButton}>
-Job-Matches finden
-</button>
-</form>
-
-<div style={heroActionRow}>
-<button
-type="button"
-onClick={handleStartVoice}
-style={primaryVoiceButton}
->
-<span style={waveWrap}>
-<span
-style={{
-...waveBar,
-height: "10px",
-animationDelay: "0s",
-}}
-/>
-<span
-style={{
-...waveBar,
-height: "18px",
-animationDelay: "0.12s",
-}}
-/>
-<span
-style={{
-...waveBar,
-height: "24px",
-animationDelay: "0.24s",
-}}
-/>
-<span
-style={{
-...waveBar,
-height: "15px",
-animationDelay: "0.36s",
-}}
-/>
-</span>
-Mit Nina sprechen
-</button>
-
-<button
-type="button"
-onClick={handleStartChat}
-style={secondaryCta}
->
-Lieber mit Nina schreiben
-</button>
-
-{!isPremium ? (
-<button
-type="button"
-onClick={handlePremiumClick}
-style={ghostButton}
->
-Premium ansehen
-</button>
-) : null}
-</div>
+    {/* Job results overlay — appears when Nina has matches */}
+    {hasEnoughForJobs && realDirections.length > 0 ? (
+      <div style={jobOverlay}>
+        <div style={jobOverlayHeader}>
+          <div style={jobOverlayTitle}>Passende Chancen erkannt</div>
+          <div style={jobOverlaySubline}>Nina hat relevante Rollen für dich isoliert.</div>
+        </div>
+        <div style={jobOverlayStack}>
+          {realDirections.slice(0, 3).map((dir, i) => (
+            <div key={i} style={{ ...jobOverlayCard, animationDelay: `${i * 0.1}s` }} className="job-overlay-card">
+              <div style={jobOverlayCardTop}>
+                <div>
+                  <div style={jobOverlayCardTitle}>{dir}</div>
+                  <div style={jobOverlayCardCompany}>Basierend auf deinem Profil</div>
+                </div>
+                <div style={jobOverlayCardFit}>{Math.round(75 + filledFields.length * 3 + i * 2)}%</div>
+              </div>
+              <div style={jobOverlayCardWhy}>Passt zu deiner Richtung und erkannten Stärken.</div>
+              <div style={jobOverlayCardActions}>
+                <button type="button" onClick={() => navigate("/chat")} style={jobOverlayBtn}>Details</button>
+                <button type="button" onClick={() => navigate("/application-hub")} style={jobOverlayBtnPrimary}>Bewerben</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    ) : voiceMode && !hasEnoughForJobs ? (
+      <div style={{ ...heroText, marginTop: "32px", transform: "translateY(40px)", color: "rgba(255,255,255,0.35)", fontSize: "13px" }}>
+        Nina analysiert passende Chancen...
+      </div>
+    ) : null}
+  </>
+) : (
+  <>
+    {introModeRef.current === "first_time" && (
+      <div style={{ ...introVis(1) }}>
+        <h1 style={heroTitle}>Finde deinen nächsten Job mit Nina</h1>
+        <p style={heroText}>Beschreibe kurz, was du suchst, und Nina aktiviert direkt den nächsten Schritt für dich.</p>
+      </div>
+    )}
+    {introModeRef.current === "welcome_back" && (
+      <div style={{ ...introVis(1), marginTop: "40px" }}>
+        <p style={heroText}>Willkommen zurück{user?.firstName ? `, ${user.firstName}` : ""}.</p>
+      </div>
+    )}
+    <div style={{
+      ...heroActionRow,
+      marginTop: "24px",
+      ...introVis(6, true),
+      transform: btnT >= 1 ? "translateX(-12px)" : (introStage >= 6 ? "translateY(0)" : "translateY(6px)"),
+      transition: "transform 0.45s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.6s ease-out",
+      pointerEvents: btnT > 0 ? "none" as const : "auto",
+    }}>
+      <button type="button" onClick={handleStartVoice} style={{
+        ...primaryVoiceButton,
+        transition: "opacity 0.35s ease-in-out, transform 0.4s cubic-bezier(0.33, 1, 0.68, 1)",
+        ...(btnT >= 3 ? { opacity: 0, transform: "translateX(12px) scale(1.07)" } : btnT >= 2 ? { transform: "translateX(12px)" } : {}),
+      }}>
+        <span style={waveWrap}>
+          <span style={{ ...waveBar, height: "10px", animationDelay: "0s" }} />
+          <span style={{ ...waveBar, height: "18px", animationDelay: "0.12s" }} />
+          <span style={{ ...waveBar, height: "24px", animationDelay: "0.24s" }} />
+          <span style={{ ...waveBar, height: "15px", animationDelay: "0.36s" }} />
+        </span>
+        Mit Nina sprechen
+      </button>
+      <button type="button" onClick={handleStartChat} style={{
+        ...secondaryCta,
+        transition: btnT >= 2
+          ? "opacity 0.25s ease-in-out, max-width 0.45s cubic-bezier(0.33, 1, 0.68, 1), padding 0.45s cubic-bezier(0.33, 1, 0.68, 1)"
+          : "opacity 0.25s ease-in-out",
+        ...(btnT >= 1 ? { opacity: 0 } : {}),
+        ...(btnT >= 2 ? { maxWidth: "0px", padding: "0", overflow: "hidden" as const, margin: 0 } : { maxWidth: "300px" }),
+      }}>
+        Lieber mit Nina schreiben
+      </button>
+      {!isIntroActive && !isPremium ? (
+        <button type="button" onClick={handlePremiumClick} style={{ ...ghostButton, transition: "opacity 0.25s ease-in-out", ...(btnT >= 1 ? { opacity: 0, pointerEvents: "none" as const } : {}) }}>Premium ansehen</button>
+      ) : null}
+    </div>
+  </>
+)}
 </>
 ) : (
 <div style={focusShell}>
-<div style={focusSideColumn}>
-<div style={focusPanelLarge}>
-<div style={focusPanelEyebrow}>PROFILE ANALYSIS</div>
-<div style={focusPanelTitle}>
-Nina baut dein Profil live auf
-</div>
-<div style={focusPanelText}>
-Während Nina zuhört und analysiert, werden Muster,
-Arbeitsstil, Stärken und Karriere-Richtung in Echtzeit
-verdichtet.
+{/* ── LEFT: Memory + Intelligence ── */}
+<div style={fpSideCol}>
+
+{/* Letzte Gespräche — collapsible */}
+<div style={fpCard}>
+  <button type="button" onClick={() => setConvExpanded(!convExpanded)} style={fpCardHeader}>
+    <div>
+      <div style={fpEyebrow}>SESSION MEMORY</div>
+      <div style={fpTitle}>Letzte Gespräche</div>
+    </div>
+    <span style={fpToggle}>{convExpanded ? "−" : "+"}</span>
+  </button>
+  <div style={{ overflow: "hidden", maxHeight: convExpanded ? "300px" : "0", transition: "max-height 0.4s ease", opacity: convExpanded ? 1 : 0 }}>
+    <div style={fpConvList}>
+      {recentConversations.length > 0 ? recentConversations.map((item) => (
+        <button key={item.id} type="button" onClick={() => navigate("/chat")} style={fpConvItem}>
+          <div style={fpConvTitle}>{item.title}</div>
+          <div style={fpConvSub}>{item.subtitle}</div>
+        </button>
+      )) : (
+        <div style={fpEmptyState}>Noch keine Gespräche. Starte dein erstes Gespräch mit Nina.</div>
+      )}
+    </div>
+  </div>
 </div>
 
-<div style={focusProfileMeterWrap}>
-<div style={focusProfileMeterTrack}>
-<div
-style={{
-...focusProfileMeterFill,
-width: `${livePulse}%`,
-}}
-/>
-</div>
-<div style={focusProfileMeterText}>
-{livePulse}% aufgebaut
-</div>
-</div>
+{/* Profil Analyse — intelligence panel */}
+<div style={fpCard}>
+  <div style={fpEyebrow}>COGNITIVE PROFILE</div>
+  <div style={fpTitle}>Profil Analyse</div>
 
-<div style={focusProfileChipWrap}>
-{liveProfilePoints.map((point) => (
-<div
-key={point.id}
-style={{
-...focusProfileChip,
-opacity:
-liveStage === "profile" ||
-liveStage === "market"
-? 1
-: 0.5,
-}}
->
-{point.label}
-</div>
-))}
-</div>
-</div>
+  <div style={fpMeterWrap}>
+    <div style={fpMeterTrack}><div style={{ ...fpMeterFill, width: `${profileProgress}%` }} /></div>
+    <div style={fpMeterLabel}>{profileProgress}% aufgebaut</div>
+  </div>
 
-<div style={focusPanelMedium}>
-<div style={focusPanelEyebrow}>SIGNALS</div>
-<div style={focusSignalStack}>
-{liveSignals.map((signal) => (
-<div key={signal.id} style={focusSignalRow}>
-<span style={focusSignalRowLabel}>
-{signal.label}
-</span>
-<span style={focusSignalRowValue}>
-{signal.value}
-</span>
-</div>
-))}
-</div>
+  {realDirections.length > 0 && (
+    <div style={fpSection}>
+      <div style={fpSectionLabel}>RICHTUNG</div>
+      <div style={fpChipRow}>
+        {realDirections.slice(0, 3).map((d, i) => <span key={i} style={fpChip}>{d}</span>)}
+      </div>
+    </div>
+  )}
+
+  {realStrengths.length > 0 && (
+    <div style={fpSection}>
+      <div style={fpSectionLabel}>STÄRKEN</div>
+      <div style={fpChipRow}>
+        {realStrengths.slice(0, 4).map((s, i) => <span key={i} style={fpChip}>{s}</span>)}
+      </div>
+    </div>
+  )}
+
+  <div style={fpSection}>
+    <div style={fpSectionLabel}>STATUS</div>
+    {liveSignals.map((s) => (
+      <div key={s.id} style={fpSignalRow}>
+        <span style={fpSignalLabel}>{s.label}</span>
+        <span style={fpSignalValue}>{s.value}</span>
+      </div>
+    ))}
+  </div>
+
+  {(() => {
+    const gapMap: Record<string, string> = { background: "Erfahrung", likes: "Stärken", dislikes: "No-Gos", workStyle: "Arbeitsstil", constraints: "Rahmenbedingungen", goal: "Zielrichtung" };
+    const gaps = profileFields.filter((f) => !filledFields.includes(f)).map((f) => gapMap[f] || f);
+    return gaps.length > 0 ? (
+      <div style={fpSection}>
+        <div style={fpSectionLabel}>OFFENE LÜCKEN</div>
+        <div style={fpChipRow}>
+          {gaps.slice(0, 3).map((g, i) => <span key={i} style={fpChipMuted}>{g}</span>)}
+        </div>
+      </div>
+    ) : null;
+  })()}
 </div>
 </div>
 
@@ -512,237 +629,144 @@ liveStage === "market"
 </div>
 </div>
 
-<div style={focusLiveLineCenter}>
-{liveStage === "listening" &&
-"Nina erfasst gerade deine Sprache und strukturiert den Input in Echtzeit."}
-{liveStage === "thinking" &&
-"Nina analysiert Absicht, Richtung und relevante Signale aus deiner Anfrage."}
-{liveStage === "matching" &&
-"Nina priorisiert passende Job-Angebote und bewertet deren Relevanz."}
-{liveStage === "profile" &&
-"Nina baut parallel dein Profilbild, Stärken und Karriere-Richtung auf."}
-{liveStage === "market" &&
-"Nina scannt den Markt, verdichtet Chancen und bereitet die beste Route vor."}
-</div>
-
-<button
-type="button"
-onClick={handleOpenVoiceCall}
-style={focusVoiceButton}
->
-<span style={waveWrapFocus}>
-<span
-style={{
-...waveBarFocus,
-height: "12px",
-animationDelay: "0s",
-}}
-/>
-<span
-style={{
-...waveBarFocus,
-height: "22px",
-animationDelay: "0.12s",
-}}
-/>
-<span
-style={{
-...waveBarFocus,
-height: "30px",
-animationDelay: "0.24s",
-}}
-/>
-<span
-style={{
-...waveBarFocus,
-height: "20px",
-animationDelay: "0.36s",
-}}
-/>
-</span>
-Sprech mit Nina
-</button>
-
-<div style={focusDividerWrap}>
-<div style={focusDivider} />
-</div>
-
 <button
 type="button"
 onClick={handleStartChat}
-style={focusChatButton}
+style={focusWriteButton}
 >
 Lieber schreiben
 </button>
-
-<button
-type="button"
-onClick={handleResetFocus}
-style={focusBackButton}
->
-Zurück
-</button>
 </div>
 
-<div style={focusSideColumn}>
-<div style={focusPanelLarge}>
-<div style={focusPanelEyebrow}>JOB MATCHING</div>
-<div style={focusPanelTitle}>
-Nina verdichtet passende Chancen
-</div>
-<div style={focusPanelText}>
-Relevante Rollen, Marktbewegung und priorisierte Treffer
-werden live sichtbar, während Nina deine Richtung
-versteht.
+{/* ── RIGHT: Opportunities + Execution ── */}
+<div style={fpSideCol}>
+
+{/* Jobs — data-driven with empty states */}
+<div style={fpCard}>
+  <div style={fpEyebrow}>JOB INTELLIGENCE</div>
+  <div style={fpTitle}>Job Matching</div>
+
+  {!hasEnoughForJobs ? (
+    <div style={fpEmptyState}>
+      {profileProgress === 0
+        ? "Nina wartet auf deinen ersten Input."
+        : profileProgress < 30
+        ? "Analyse läuft — Nina braucht noch mehr Signale."
+        : "Fast bereit — noch wenige Felder offen."}
+    </div>
+  ) : (
+    <>
+      {realDirections.length > 0 && (
+        <div style={fpJobHero}>
+          <div style={fpJobHeroMatch}>Richtung</div>
+          <div style={fpJobHeroTitle}>{realDirections[0]}</div>
+          <div style={fpJobHeroCompany}>
+            {realDirections.length > 1 ? `+ ${realDirections.slice(1).join(", ")}` : "Primäre Zielrichtung"}
+          </div>
+        </div>
+      )}
+      <div style={fpSection}>
+        <div style={fpSectionLabel}>MATCHING STATUS</div>
+        <div style={fpSignalRow}>
+          <span style={fpSignalLabel}>Profil</span>
+          <span style={fpSignalValue}>{profileProgress}%</span>
+        </div>
+        <div style={fpSignalRow}>
+          <span style={fpSignalLabel}>Richtung</span>
+          <span style={fpSignalValue}>{realDirections.length > 0 ? "erkannt" : "offen"}</span>
+        </div>
+        <div style={fpSignalRow}>
+          <span style={fpSignalLabel}>Bereitschaft</span>
+          <span style={fpSignalValue}>{profileProgress >= 70 ? "hoch" : profileProgress >= 40 ? "mittel" : "niedrig"}</span>
+        </div>
+      </div>
+      <button type="button" onClick={() => navigate("/chat")} style={fpActionBtn}>
+        Jobs suchen lassen
+      </button>
+    </>
+  )}
 </div>
 
-<div style={focusPreviewStack}>
-{liveJobs.map((job, index) => (
-<div
-key={job.id}
-style={{
-...focusJobPreviewCard,
-opacity:
-liveStage === "matching" ||
-liveStage === "profile" ||
-liveStage === "market"
-? 1
-: 0.35,
-transform:
-liveStage === "matching" ||
-liveStage === "profile" ||
-liveStage === "market"
-? "translateY(0px)"
-: `translateY(${10 + index * 3}px)`,
-}}
->
-<div>
-<div style={focusJobPreviewTitle}>
-{job.title}
-</div>
-<div style={focusJobPreviewCompany}>
-{job.company}
-</div>
-</div>
-<div style={focusJobPreviewMatch}>{job.match}</div>
-</div>
-))}
-</div>
-</div>
-
-<div
-style={{
-...focusPanelMedium,
-opacity: liveStage === "market" ? 1 : 0.44,
-transform:
-liveStage === "market"
-? "translateY(0px)"
-: "translateY(10px)",
-}}
->
-<div style={focusPanelEyebrow}>MARKET PORTAL</div>
-
-<div style={focusMarketPortal}>
-<div style={focusMarketGlow} />
-<div style={focusMarketRingOuter} />
-<div style={focusMarketRingInner} />
-<div style={focusMarketCore} />
-</div>
-
-<div style={focusMarketText}>
-Nina verdichtet Marktbewegungen, Nachfrage und Chancen in
-deinem Zielbereich.
-</div>
+{/* Application Hub — collapsible command center */}
+<div style={fpCard}>
+  <button type="button" onClick={() => setAppHubExpanded(!appHubExpanded)} style={fpCardHeader}>
+    <div>
+      <div style={fpEyebrow}>EXECUTION CENTER</div>
+      <div style={fpTitle}>Application Hub</div>
+    </div>
+    <span style={fpToggle}>{appHubExpanded ? "−" : "+"}</span>
+  </button>
+  <div style={{ overflow: "hidden", maxHeight: appHubExpanded ? "400px" : "0", transition: "max-height 0.4s ease", opacity: appHubExpanded ? 1 : 0 }}>
+    <div style={fpAppGrid}>
+      {[
+        { label: "LEBENSLAUF", desc: "Optimierter CV", minFields: 3 },
+        { label: "ANSCHREIBEN", desc: "Bewerbungsbrief", minFields: 3 },
+        { label: "INTERVIEW", desc: "Vorbereitung", minFields: 2 },
+        { label: "STRATEGIE", desc: "Nächste Schritte", minFields: 4 },
+      ].map((mod) => {
+        const ready = filledFields.length >= mod.minFields;
+        return (
+          <div key={mod.label} style={fpAppItem}>
+            <div>
+              <div style={fpAppLabel}>{mod.label}</div>
+              <div style={fpAppDesc}>{mod.desc}</div>
+            </div>
+            <div style={ready ? fpAppReady : fpAppWaiting}>{ready ? "Bereit" : "Warte"}</div>
+          </div>
+        );
+      })}
+    </div>
+    <button type="button" onClick={() => navigate("/application-hub")} style={fpActionBtn}>
+      Erstelle mir etwas
+    </button>
+  </div>
+  {!appHubExpanded && (
+    <div style={fpAppCollapsedHint}>
+      {filledFields.length >= 3 ? "Module bereit — aufklappen zum Starten" : "Nina bereitet Bewerbungsmodule vor"}
+    </div>
+  )}
 </div>
 </div>
 </div>
 )}
 </section>
 
-{!focusMode ? (
-<section style={jobsSection}>
-<div style={sectionHeader}>
-<div>
-<div style={sectionEyebrow}>JOB MATCHES</div>
-<h2 style={sectionTitle}>
-{hasSearched
-? `Ergebnisse für "${query || "deine Suche"}"`
-: "Deine ersten Job-Matches"}
-</h2>
-<p style={sectionText}>
-{hasSearched
-? "Die besten Treffer sind bereits priorisiert. Premium schaltet die exklusiven Matches frei."
-: "Hier siehst du, wie Nina deine Ergebnisse später strukturiert darstellen wird."}
-</p>
-</div>
-
-{!isPremium ? (
-<button
-type="button"
-onClick={handlePremiumClick}
-style={miniPremiumButton}
->
-Alle Matches freischalten
-</button>
-) : (
-<div style={premiumLiveBadge}>Premium aktiv</div>
-)}
-</div>
-
-<div style={jobGrid}>
-{jobs.map((job, index) => (
-<JobCard
-key={job.id}
-job={job}
-featured={index === 0}
-onPremiumClick={handlePremiumClick}
-/>
-))}
-</div>
-
-{!isPremium ? (
-<div style={upgradeBanner}>
-<div>
-<div style={upgradeTitle}>
-Die stärksten Matches sind gesperrt
-</div>
-<div style={upgradeText}>
-Schalte Premium frei, um alle priorisierten Treffer,
-direkte Job-Zugriffe und die volle Nina-Erfahrung zu
-sehen.
-</div>
-</div>
-
-<button
-type="button"
-onClick={handlePremiumClick}
-style={upgradeButton}
->
-Premium freischalten
-</button>
-</div>
-) : null}
-</section>
-) : null}
+{/* Job matching section removed — jobs are shown in side panels and chat */}
 </div>
 
 {!focusMode ? (
-<aside style={rightColumn}>
-<SideInfoCard
-eyebrow="LIVE MATCHING"
-title="Nina strukturiert deinen Jobwunsch sofort."
-text="Schon ohne finale KI-Logik steht dein kompletter Produkt-Flow: Suche, Matches, Premium-Lock und klare Nutzerführung."
-/>
-<SideInfoCard
-eyebrow="PROFILE SYSTEM"
-title="Dein Profil wächst mit jeder Interaktion weiter."
-text="Gespräche, Suchanfragen und Zielrollen ergeben zusammen ein klareres Karrierebild, das später noch intelligenter erweitert werden kann."
-/>
-<SideInfoCard
-eyebrow="NEXT STEP"
-title="Premium macht aus dem Einstieg ein echtes Produkt."
-text="Free zeigt den Einstieg. Premium öffnet die stärksten Matches, priorisierte Ergebnisse und die wertvollste Version eurer Plattform."
-/>
+<aside style={{ ...rightColumn, opacity: panelFade, transition: "opacity 0.45s ease-in-out" }}>
+  {voiceMode ? (
+    /* Voice mode: Live Analyse panel */
+    <div style={vaShell}>
+      <div style={vaGlow} />
+      <div style={vaTopBar}><div style={vaEyebrow}>LIVE ANALYSE</div><div style={vaLivePill}><span style={vaLiveDot} />Echtzeit</div></div>
+      {(user?.firstName || user?.city || user?.age) && (
+        <div style={vaSteckbrief}>
+          <div style={vaSteckbriefTitle}>STECKBRIEF</div>
+          {user?.firstName && <div style={vaSteckbriefRow}><span style={vaSteckbriefLabel}>Name</span><span style={vaSteckbriefValue}>{`${user.firstName} ${user.lastName || ""}`.trim()}</span></div>}
+          {user?.city && <div style={vaSteckbriefRow}><span style={vaSteckbriefLabel}>Standort</span><span style={vaSteckbriefValue}>{user.city}</span></div>}
+          {user?.age && <div style={vaSteckbriefRow}><span style={vaSteckbriefLabel}>Alter</span><span style={vaSteckbriefValue}>{user.age}</span></div>}
+        </div>
+      )}
+      <div style={vaSection}>
+        <div style={vaSectionLabel}>PROFIL AUFBAU</div>
+        <div style={{ height: "7px", borderRadius: "999px", background: "rgba(255,255,255,0.07)", overflow: "hidden", marginBottom: "6px" }}><div style={{ height: "100%", borderRadius: "999px", background: "linear-gradient(90deg, #6e93ff, #a8c1ff)", width: `${profileProgress}%`, transition: "width 0.6s ease-out" }} /></div>
+        <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "12px" }}>{profileProgress}% aufgebaut</div>
+      </div>
+      {realDirections.length > 0 && (<div style={vaSection}><div style={vaSectionLabel}>RICHTUNG</div><div style={vaChipRow}>{realDirections.slice(0, 4).map((d, i) => <span key={i} style={vaChip}>{d}</span>)}</div></div>)}
+      {realStrengths.length > 0 && (<div style={vaSection}><div style={vaSectionLabel}>STÄRKEN</div><div style={vaChipRow}>{realStrengths.slice(0, 4).map((s, i) => <span key={i} style={vaChip}>{s}</span>)}</div></div>)}
+      <div style={vaSection}><div style={vaSectionLabel}>STATUS</div>{liveSignals.map((s) => (<div key={s.id} style={vaSignalRow}><span style={vaSignalLabel}>{s.label}</span><span style={vaSignalValue}>{s.value}</span></div>))}</div>
+      {(() => { const gapMap: Record<string, string> = { background: "Erfahrung", likes: "Stärken", dislikes: "No-Gos", workStyle: "Arbeitsstil", constraints: "Rahmen", goal: "Zielrichtung" }; const gaps = profileFields.filter((f) => !filledFields.includes(f)).map((f) => gapMap[f] || f); return gaps.length > 0 ? (<div style={vaSection}><div style={vaSectionLabel}>OFFENE LÜCKEN</div><div style={vaChipRow}>{gaps.map((g, i) => <span key={i} style={vaChipMuted}>{g}</span>)}</div></div>) : null; })()}
+    </div>
+  ) : (
+    /* Hub mode: SystemPanels */
+    <>
+      <div style={introVis(2)}><SystemPanel eyebrow="KOGNITIVE ANALYSE" title="Signalverarbeitung" statuses={["Verdichte aktuelle Profilsignale", "Erkenne Verhaltensmuster", "Strukturiere Richtungssignale", "Validiere Stärken-Cluster"]} lines={["> scanning profile vectors...", "> detecting behavioral patterns...", "> structuring direction signals...", "> validating strength clusters...", "> recalibrating fit score...", "> indexing personality traits...", "> isolating core motivators...", "> mapping decision patterns...", "> extracting signal confidence...", "> compiling profile matrix..."]} /></div>
+      <div style={introVis(3)}><SystemPanel eyebrow="MATCHING ENGINE" title="Chancenmatrix" statuses={["Isoliere passende Chancen", "Scanne Stellenangebote", "Vergleiche Anforderungen", "Priorisiere Matches"]} lines={["> scanning opportunity database...", "> comparing role requirements...", "> filtering relevant positions...", "> ranking by profile alignment...", "> indexing opportunity clusters...", "> matching skill vectors...", "> evaluating market signals...", "> cross-referencing constraints...", "> computing relevance score...", "> filtering low confidence..."]} /></div>
+      <div style={introVis(4)}><SystemPanel eyebrow="EXECUTION SYSTEM" title="Ausführungslogik" statuses={["Bereite nächste Aktionsschritte vor", "Generiere Bewerbungslogik", "Sequenziere Workflow", "Validiere Ausführungspfade"]} lines={["> preparing cv generation path...", "> sequencing application workflow...", "> validating execution routes...", "> preparing outreach strategy...", "> generating next action tree...", "> compiling interview protocol...", "> optimizing cover letter flow...", "> scheduling follow-up actions...", "> mapping decision checkpoints...", "> finalizing execution plan..."]} /></div>
+    </>
+  )}
 </aside>
 ) : null}
 </div>
@@ -775,6 +799,25 @@ text="Free zeigt den Einstieg. Premium öffnet die stärksten Matches, priorisie
 25% { transform: translateY(-6px) scale(1.03); }
 50% { transform: translateY(-12px) scale(1.06); }
 75% { transform: translateY(-5px) scale(1.02); }
+}
+
+@keyframes jobOverlayIn {
+0% { opacity: 0; transform: translateY(42px); }
+100% { opacity: 1; transform: translateY(30px); }
+}
+
+@keyframes jobCardIn {
+0% { opacity: 0; transform: translateY(6px); }
+100% { opacity: 1; transform: translateY(0); }
+}
+
+.job-overlay-card {
+  animation-fill-mode: both;
+}
+
+@keyframes statusFade {
+0% { opacity: 0; }
+100% { opacity: 1; }
 }
 
 @keyframes waveBounce {
@@ -903,6 +946,58 @@ return (
 <div style={infoText}>{text}</div>
 </div>
 );
+}
+
+function SystemPanel({ eyebrow, title, statuses, lines }: {
+  eyebrow: string;
+  title: string;
+  statuses: string[];
+  lines: string[];
+}) {
+  const [statusIdx, setStatusIdx] = useState(0);
+  const [feed, setFeed] = useState<string[]>(() => [lines[0]]);
+  const feedRef = useRef<HTMLDivElement>(null);
+  const lineIdx = useRef(1);
+
+  // Cycle status text every 2.5s
+  useEffect(() => {
+    const iv = setInterval(() => setStatusIdx((i) => (i + 1) % statuses.length), 2500);
+    return () => clearInterval(iv);
+  }, [statuses.length]);
+
+  // Add new feed line every 350ms (~5x faster)
+  useEffect(() => {
+    const iv = setInterval(() => {
+      setFeed((prev) => {
+        const next = [...prev, lines[lineIdx.current % lines.length]];
+        lineIdx.current++;
+        return next.slice(-6);
+      });
+    }, 350);
+    return () => clearInterval(iv);
+  }, [lines]);
+
+  // Auto-scroll feed to bottom
+  useEffect(() => {
+    if (feedRef.current) {
+      feedRef.current.scrollTop = feedRef.current.scrollHeight;
+    }
+  }, [feed]);
+
+  return (
+    <div style={infoCard}>
+      <div style={infoEyebrow}>{eyebrow}</div>
+      <div style={sysTitle}>{title}</div>
+      <div style={sysStatus} key={statusIdx}>{statuses[statusIdx]}</div>
+      <div style={sysCmdArea} ref={feedRef}>
+        {feed.map((line, i) => {
+          const age = feed.length - 1 - i;
+          const op = age === 0 ? 0.88 : age === 1 ? 0.62 : age === 2 ? 0.42 : age === 3 ? 0.28 : 0.18;
+          return <div key={`${i}-${line}`} style={{ ...sysCmdLine, opacity: op }}>{line}</div>;
+        })}
+      </div>
+    </div>
+  );
 }
 
 function buildMockJobs(query: string): JobItem[] {
@@ -1183,7 +1278,6 @@ display: "grid",
 gridTemplateColumns: focusMode ? "1fr" : "280px minmax(0, 1fr) 360px",
 gap: focusMode ? "0px" : "22px",
 alignItems: "start",
-transition: "all 0.35s ease",
 };
 }
 
@@ -1193,14 +1287,13 @@ display: "grid",
 gap: "18px",
 position: "sticky",
 top: "96px",
-transition: "all 0.35s ease",
 };
 }
 
 function heroCard(focusMode: boolean): React.CSSProperties {
 return {
 borderRadius: focusMode ? "0px" : "38px",
-padding: focusMode ? "72px 42px 92px" : "44px 42px",
+padding: focusMode ? "72px 42px 92px" : "52px 42px 44px",
 border: focusMode ? "none" : "1px solid rgba(255,255,255,0.08)",
 background: focusMode
 ? "radial-gradient(circle at 50% 28%, rgba(74,112,255,0.13), transparent 18%), radial-gradient(circle at 50% 54%, rgba(46,76,180,0.09), transparent 34%), linear-gradient(180deg, rgba(6,9,18,0.98), rgba(4,6,14,1))"
@@ -1212,7 +1305,6 @@ position: "relative",
 overflow: "hidden",
 textAlign: "center",
 minHeight: focusMode ? "calc(100vh - 110px)" : "auto",
-transition: "all 0.4s ease",
 };
 }
 
@@ -1363,6 +1455,187 @@ color: "white",
 background:
 "radial-gradient(circle at 18% 18%, rgba(55,95,255,0.14), transparent 24%), radial-gradient(circle at 82% 16%, rgba(73,104,255,0.10), transparent 20%), radial-gradient(circle at 50% 72%, rgba(30,48,120,0.16), transparent 34%), #04070d",
 };
+
+// ── Voice mode layout styles ──
+const voiceLayout: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "280px minmax(0, 1fr) 360px",
+  gap: "22px",
+  maxWidth: "1460px",
+  margin: "0 auto",
+  alignItems: "start",
+  transition: "all 0.4s ease",
+};
+
+const voiceLeftPanel: React.CSSProperties = {
+  display: "grid",
+  gap: "18px",
+  position: "sticky",
+  top: "96px",
+};
+
+// ── Job results overlay styles ──
+const jobOverlay: React.CSSProperties = {
+  marginTop: "40px",
+  transform: "translateY(30px)",
+  width: "100%",
+  maxWidth: "480px",
+  borderRadius: "24px",
+  padding: "24px",
+  background: "rgba(12,16,32,0.75)",
+  backdropFilter: "blur(20px)",
+  WebkitBackdropFilter: "blur(20px)",
+  border: "1px solid rgba(128,154,255,0.12)",
+  boxShadow: "0 20px 60px rgba(0,0,0,0.4), 0 0 30px rgba(80,120,255,0.06), inset 0 1px 0 rgba(255,255,255,0.04)",
+  animation: "jobOverlayIn 0.4s ease-out both",
+};
+
+const jobOverlayHeader: React.CSSProperties = {
+  marginBottom: "18px",
+  textAlign: "center",
+};
+
+const jobOverlayTitle: React.CSSProperties = {
+  fontSize: "17px",
+  fontWeight: 700,
+  color: "rgba(220,232,255,0.94)",
+  marginBottom: "4px",
+};
+
+const jobOverlaySubline: React.CSSProperties = {
+  fontSize: "12px",
+  color: "rgba(160,188,255,0.60)",
+};
+
+const jobOverlayStack: React.CSSProperties = {
+  display: "grid",
+  gap: "10px",
+};
+
+const jobOverlayCard: React.CSSProperties = {
+  borderRadius: "16px",
+  padding: "16px 18px",
+  background: "rgba(255,255,255,0.035)",
+  border: "1px solid rgba(128,154,255,0.10)",
+  animation: "jobCardIn 0.35s ease-out both",
+};
+
+const jobOverlayCardTop: React.CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "flex-start",
+  gap: "12px",
+  marginBottom: "8px",
+};
+
+const jobOverlayCardTitle: React.CSSProperties = {
+  fontSize: "15px",
+  fontWeight: 700,
+  color: "rgba(240,245,255,0.92)",
+  marginBottom: "2px",
+};
+
+const jobOverlayCardCompany: React.CSSProperties = {
+  fontSize: "12px",
+  color: "rgba(255,255,255,0.42)",
+};
+
+const jobOverlayCardFit: React.CSSProperties = {
+  fontSize: "13px",
+  fontWeight: 700,
+  color: "rgba(140,180,255,0.92)",
+  padding: "4px 10px",
+  borderRadius: "999px",
+  border: "1px solid rgba(128,154,255,0.18)",
+  background: "rgba(80,110,220,0.12)",
+  flexShrink: 0,
+};
+
+const jobOverlayCardWhy: React.CSSProperties = {
+  fontSize: "13px",
+  color: "rgba(255,255,255,0.50)",
+  lineHeight: 1.5,
+  marginBottom: "12px",
+};
+
+const jobOverlayCardActions: React.CSSProperties = {
+  display: "flex",
+  gap: "8px",
+};
+
+const jobOverlayBtn: React.CSSProperties = {
+  border: "1px solid rgba(255,255,255,0.08)",
+  borderRadius: "10px",
+  padding: "8px 14px",
+  background: "rgba(255,255,255,0.04)",
+  color: "rgba(255,255,255,0.70)",
+  cursor: "pointer",
+  fontSize: "12px",
+  fontWeight: 600,
+};
+
+const jobOverlayBtnPrimary: React.CSSProperties = {
+  border: "none",
+  borderRadius: "10px",
+  padding: "8px 14px",
+  background: "linear-gradient(135deg, rgba(100,134,255,0.85), rgba(70,100,240,0.70))",
+  color: "white",
+  cursor: "pointer",
+  fontSize: "12px",
+  fontWeight: 700,
+};
+
+const voiceCenterPanel: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  textAlign: "center",
+  borderRadius: "38px",
+  padding: "52px 42px 44px",
+  border: "1px solid rgba(255,255,255,0.08)",
+  background: "linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))",
+  boxShadow: "0 30px 120px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.04)",
+  minHeight: "600px",
+  justifyContent: "center",
+};
+
+const voiceRightPanel: React.CSSProperties = {
+  position: "sticky",
+  top: "96px",
+};
+
+// Voice analysis panel — matches ChatPage exactly
+const vaShell: React.CSSProperties = {
+  borderRadius: "24px",
+  padding: "22px",
+  border: "1px solid rgba(255,255,255,0.07)",
+  background: "linear-gradient(180deg, rgba(255,255,255,0.042), rgba(255,255,255,0.018))",
+  boxShadow: "0 16px 60px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.04)",
+  position: "relative",
+  overflow: "hidden",
+};
+const vaGlow: React.CSSProperties = {
+  position: "absolute", inset: 0,
+  background: "radial-gradient(circle at 50% 0%, rgba(82,122,255,0.10), transparent 32%)",
+  pointerEvents: "none",
+};
+const vaTopBar: React.CSSProperties = { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" };
+const vaEyebrow: React.CSSProperties = { color: "rgba(154,182,255,0.85)", fontSize: "10px", letterSpacing: "0.08em" };
+const vaLivePill: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: "6px", padding: "5px 10px", borderRadius: "999px", border: "1px solid rgba(255,255,255,0.07)", background: "rgba(255,255,255,0.035)", color: "rgba(255,255,255,0.70)", fontSize: "11px" };
+const vaLiveDot: React.CSSProperties = { width: "6px", height: "6px", borderRadius: "50%", background: "#cfe0ff", boxShadow: "0 0 10px rgba(207,224,255,0.8)" };
+const vaSteckbrief: React.CSSProperties = { borderRadius: "16px", padding: "14px 16px", border: "1px solid rgba(128,154,255,0.12)", background: "linear-gradient(180deg, rgba(85,117,255,0.06), rgba(255,255,255,0.02))", marginBottom: "14px" };
+const vaSteckbriefTitle: React.CSSProperties = { color: "rgba(154,182,255,0.85)", fontSize: "10px", letterSpacing: "0.10em", marginBottom: "10px", fontWeight: 700 };
+const vaSteckbriefRow: React.CSSProperties = { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "5px 0", borderBottom: "1px solid rgba(255,255,255,0.05)" };
+const vaSteckbriefLabel: React.CSSProperties = { color: "rgba(255,255,255,0.44)", fontSize: "12px" };
+const vaSteckbriefValue: React.CSSProperties = { color: "rgba(255,255,255,0.88)", fontSize: "13px", fontWeight: 600 };
+const vaSection: React.CSSProperties = { marginBottom: "16px" };
+const vaSectionLabel: React.CSSProperties = { color: "rgba(255,255,255,0.42)", fontSize: "10px", letterSpacing: "0.08em", marginBottom: "7px" };
+const vaChipRow: React.CSSProperties = { display: "flex", flexWrap: "wrap", gap: "6px" };
+const vaChip: React.CSSProperties = { padding: "7px 11px", borderRadius: "999px", border: "1px solid rgba(255,255,255,0.07)", background: "rgba(255,255,255,0.035)", fontSize: "13px", color: "rgba(255,255,255,0.80)" };
+const vaChipMuted: React.CSSProperties = { ...vaChip, color: "rgba(255,255,255,0.40)", border: "1px solid rgba(255,255,255,0.05)" };
+const vaSignalRow: React.CSSProperties = { display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid rgba(255,255,255,0.04)" };
+const vaSignalLabel: React.CSSProperties = { color: "rgba(255,255,255,0.42)", fontSize: "13px" };
+const vaSignalValue: React.CSSProperties = { color: "rgba(200,218,255,0.88)", fontSize: "13px", fontWeight: 600 };
 
 const main: React.CSSProperties = {
 padding: "34px 34px 90px",
@@ -1619,6 +1892,356 @@ display: "grid",
 gap: "18px",
 };
 
+// ============================================================
+// FOCUS MODE — Premium Panel Styles
+// ============================================================
+
+const fpSideCol: React.CSSProperties = {
+  display: "grid",
+  gap: "18px",
+  alignContent: "start",
+};
+
+const fpCard: React.CSSProperties = {
+  borderRadius: "22px",
+  padding: "22px 24px",
+  border: "1px solid rgba(128,154,255,0.10)",
+  background: "linear-gradient(180deg, rgba(16,22,48,0.85), rgba(10,14,30,0.90))",
+  boxShadow: "0 20px 60px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.04)",
+};
+
+const fpCardHeader: React.CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+  width: "100%",
+  border: "none",
+  background: "none",
+  color: "white",
+  cursor: "pointer",
+  padding: 0,
+  textAlign: "left",
+};
+
+const fpToggle: React.CSSProperties = {
+  color: "rgba(160,188,255,0.6)",
+  fontSize: "18px",
+  fontWeight: 300,
+  width: "28px",
+  height: "28px",
+  display: "grid",
+  placeItems: "center",
+  borderRadius: "8px",
+  border: "1px solid rgba(255,255,255,0.06)",
+  background: "rgba(255,255,255,0.03)",
+  flexShrink: 0,
+};
+
+const fpEyebrow: React.CSSProperties = {
+  color: "rgba(140,172,255,0.80)",
+  fontSize: "10px",
+  letterSpacing: "0.12em",
+  fontWeight: 700,
+  marginBottom: "4px",
+};
+
+const fpTitle: React.CSSProperties = {
+  fontSize: "19px",
+  fontWeight: 700,
+  color: "rgba(240,245,255,0.94)",
+  marginBottom: "14px",
+};
+
+const fpSection: React.CSSProperties = {
+  marginTop: "16px",
+};
+
+const fpSectionLabel: React.CSSProperties = {
+  color: "rgba(255,255,255,0.35)",
+  fontSize: "9px",
+  letterSpacing: "0.10em",
+  fontWeight: 700,
+  marginBottom: "6px",
+};
+
+const fpChipRow: React.CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "5px",
+};
+
+const fpChip: React.CSSProperties = {
+  padding: "5px 12px",
+  borderRadius: "999px",
+  border: "1px solid rgba(128,154,255,0.14)",
+  background: "rgba(80,110,220,0.08)",
+  fontSize: "12px",
+  color: "rgba(200,218,255,0.82)",
+  fontWeight: 600,
+  transition: "opacity 0.4s ease",
+};
+
+const fpChipMuted: React.CSSProperties = {
+  ...fpChip,
+  border: "1px solid rgba(255,255,255,0.06)",
+  background: "rgba(255,255,255,0.025)",
+  color: "rgba(255,255,255,0.40)",
+};
+
+const fpSignalRow: React.CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  padding: "8px 0",
+  borderBottom: "1px solid rgba(255,255,255,0.04)",
+};
+
+const fpSignalLabel: React.CSSProperties = {
+  color: "rgba(255,255,255,0.42)",
+  fontSize: "13px",
+};
+
+const fpSignalValue: React.CSSProperties = {
+  color: "rgba(200,218,255,0.88)",
+  fontSize: "13px",
+  fontWeight: 600,
+};
+
+const fpMeterWrap: React.CSSProperties = {
+  marginBottom: "16px",
+};
+
+const fpMeterTrack: React.CSSProperties = {
+  height: "6px",
+  borderRadius: "999px",
+  background: "rgba(255,255,255,0.06)",
+  overflow: "hidden",
+  marginBottom: "5px",
+};
+
+const fpMeterFill: React.CSSProperties = {
+  height: "100%",
+  borderRadius: "999px",
+  background: "linear-gradient(90deg, rgba(100,140,255,0.90), rgba(170,200,255,0.90))",
+  transition: "width 0.6s ease-out",
+};
+
+const fpMeterLabel: React.CSSProperties = {
+  color: "rgba(255,255,255,0.40)",
+  fontSize: "11px",
+};
+
+// Conversations
+const fpConvList: React.CSSProperties = {
+  display: "grid",
+  gap: "6px",
+  paddingTop: "10px",
+};
+
+const fpConvItem: React.CSSProperties = {
+  width: "100%",
+  textAlign: "left",
+  padding: "10px 12px",
+  borderRadius: "12px",
+  border: "1px solid rgba(255,255,255,0.05)",
+  background: "rgba(255,255,255,0.02)",
+  color: "white",
+  cursor: "pointer",
+  transition: "background 0.2s ease, border-color 0.2s ease",
+};
+
+const fpConvTitle: React.CSSProperties = {
+  fontSize: "13px",
+  fontWeight: 700,
+  marginBottom: "2px",
+};
+
+const fpConvSub: React.CSSProperties = {
+  fontSize: "11px",
+  color: "rgba(255,255,255,0.40)",
+};
+
+// Jobs
+const fpJobHero: React.CSSProperties = {
+  padding: "18px",
+  borderRadius: "16px",
+  border: "1px solid rgba(128,154,255,0.16)",
+  background: "linear-gradient(180deg, rgba(60,90,200,0.12), rgba(30,50,120,0.06))",
+  marginBottom: "12px",
+  transition: "opacity 0.5s ease",
+};
+
+const fpJobHeroMatch: React.CSSProperties = {
+  display: "inline-block",
+  fontSize: "12px",
+  fontWeight: 700,
+  color: "rgba(140,180,255,0.95)",
+  padding: "4px 10px",
+  borderRadius: "999px",
+  border: "1px solid rgba(128,154,255,0.20)",
+  background: "rgba(80,110,220,0.12)",
+  marginBottom: "10px",
+};
+
+const fpJobHeroTitle: React.CSSProperties = {
+  fontSize: "18px",
+  fontWeight: 700,
+  color: "rgba(240,245,255,0.95)",
+  marginBottom: "4px",
+};
+
+const fpJobHeroCompany: React.CSSProperties = {
+  fontSize: "13px",
+  color: "rgba(255,255,255,0.48)",
+};
+
+const fpJobStack: React.CSSProperties = {
+  display: "grid",
+  gap: "8px",
+};
+
+const fpJobCard: React.CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+  padding: "14px 16px",
+  borderRadius: "14px",
+  border: "1px solid rgba(128,154,255,0.08)",
+  background: "linear-gradient(180deg, rgba(60,90,180,0.05), rgba(255,255,255,0.01))",
+  transition: "opacity 0.5s ease, transform 0.5s ease",
+};
+
+const fpJobTitle: React.CSSProperties = {
+  fontSize: "14px",
+  fontWeight: 700,
+  color: "rgba(240,245,255,0.92)",
+  marginBottom: "2px",
+};
+
+const fpJobCompany: React.CSSProperties = {
+  fontSize: "11px",
+  color: "rgba(255,255,255,0.42)",
+};
+
+const fpJobMatch: React.CSSProperties = {
+  fontSize: "13px",
+  fontWeight: 700,
+  color: "rgba(140,180,255,0.90)",
+  padding: "4px 10px",
+  borderRadius: "999px",
+  border: "1px solid rgba(128,154,255,0.16)",
+  background: "rgba(80,110,220,0.10)",
+};
+
+const fpMomentum: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  marginTop: "10px",
+  color: "rgba(160,188,255,0.65)",
+  fontSize: "11px",
+  fontWeight: 600,
+};
+
+const fpMomentumDot: React.CSSProperties = {
+  width: "6px",
+  height: "6px",
+  borderRadius: "50%",
+  background: "rgba(140,180,255,0.7)",
+  boxShadow: "0 0 8px rgba(140,180,255,0.5)",
+};
+
+// Application Hub
+const fpAppGrid: React.CSSProperties = {
+  display: "grid",
+  gap: "8px",
+  paddingTop: "10px",
+};
+
+const fpAppItem: React.CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+  padding: "14px 16px",
+  borderRadius: "14px",
+  border: "1px solid rgba(255,255,255,0.06)",
+  background: "rgba(255,255,255,0.025)",
+};
+
+const fpAppLabel: React.CSSProperties = {
+  fontSize: "10px",
+  letterSpacing: "0.08em",
+  color: "rgba(140,172,255,0.72)",
+  fontWeight: 700,
+};
+
+const fpAppDesc: React.CSSProperties = {
+  fontSize: "13px",
+  color: "rgba(255,255,255,0.72)",
+  fontWeight: 600,
+  marginTop: "2px",
+};
+
+const fpAppReady: React.CSSProperties = {
+  fontSize: "11px",
+  fontWeight: 700,
+  color: "rgba(140,220,170,0.85)",
+  padding: "3px 9px",
+  borderRadius: "999px",
+  border: "1px solid rgba(140,220,170,0.18)",
+  background: "rgba(140,220,170,0.06)",
+};
+
+const fpAppWaiting: React.CSSProperties = {
+  fontSize: "11px",
+  fontWeight: 600,
+  color: "rgba(255,255,255,0.35)",
+  padding: "3px 9px",
+  borderRadius: "999px",
+  border: "1px solid rgba(255,255,255,0.06)",
+  background: "rgba(255,255,255,0.02)",
+};
+
+const fpAppCollapsedHint: React.CSSProperties = {
+  color: "rgba(255,255,255,0.30)",
+  fontSize: "12px",
+  marginTop: "6px",
+};
+
+const fpEmptyState: React.CSSProperties = {
+  color: "rgba(255,255,255,0.35)",
+  fontSize: "13px",
+  lineHeight: 1.6,
+  padding: "12px 0",
+};
+
+const fpActionBtn: React.CSSProperties = {
+  width: "100%",
+  marginTop: "14px",
+  border: "none",
+  borderRadius: "14px",
+  padding: "13px 16px",
+  background: "linear-gradient(135deg, rgba(100,134,255,0.90), rgba(70,100,240,0.78))",
+  color: "white",
+  cursor: "pointer",
+  fontSize: "14px",
+  fontWeight: 700,
+  boxShadow: "0 8px 20px rgba(60,94,220,0.18)",
+};
+
+const focusWriteButton: React.CSSProperties = {
+  border: "1px solid rgba(255,255,255,0.08)",
+  borderRadius: "16px",
+  padding: "14px 28px",
+  background: "rgba(255,255,255,0.04)",
+  color: "rgba(255,255,255,0.55)",
+  cursor: "pointer",
+  fontSize: "14px",
+  fontWeight: 600,
+  marginTop: "16px",
+  transition: "all 0.2s ease",
+};
+
+// Keep old styles for non-focus mode compatibility
 const focusPanelLarge: React.CSSProperties = {
 borderRadius: "24px",
 padding: "22px",
@@ -2219,9 +2842,47 @@ color: "white",
 };
 
 const infoText: React.CSSProperties = {
-color: "rgba(255,255,255,0.62)",
-fontSize: "15px",
-lineHeight: 1.8,
+color: "rgba(255,255,255,0.55)",
+fontSize: "14px",
+lineHeight: 1.7,
+transition: "opacity 0.5s ease",
+fontStyle: "italic",
+};
+
+const sysTitle: React.CSSProperties = {
+  fontSize: "20px",
+  fontWeight: 700,
+  lineHeight: 1.15,
+  marginBottom: "6px",
+  color: "rgba(220,232,255,0.95)",
+  letterSpacing: "-0.02em",
+};
+
+const sysStatus: React.CSSProperties = {
+  fontSize: "13px",
+  color: "rgba(140,172,255,0.72)",
+  marginBottom: "16px",
+  fontWeight: 500,
+  animation: "statusFade 0.5s ease-out",
+};
+
+const sysCmdArea: React.CSSProperties = {
+  borderTop: "1px solid rgba(255,255,255,0.06)",
+  paddingTop: "14px",
+  display: "grid",
+  gap: "5px",
+  maxHeight: "108px",
+  overflowY: "hidden",
+  scrollBehavior: "smooth",
+};
+
+const sysCmdLine: React.CSSProperties = {
+  fontFamily: "'SF Mono', 'Fira Code', 'Consolas', monospace",
+  fontSize: "11.5px",
+  lineHeight: 1.5,
+  color: "rgba(160,188,255,0.70)",
+  letterSpacing: "0.01em",
+  transition: "opacity 0.25s ease-out",
 };
 
 const focusLightBeamOne: React.CSSProperties = {

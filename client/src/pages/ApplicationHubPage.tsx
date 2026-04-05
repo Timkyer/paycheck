@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Lock } from "lucide-react";
 import Navbar from "../components/layout/Navbar";
 import { useAuth } from "../context/AuthContext";
 import { sendChatMessage } from "../api/api";
+import { useNina } from "../context/NinaContext";
 
 
 type ActiveJob = {
@@ -95,8 +96,55 @@ function copyToClipboard(text: string) {
 }
 
 
+const nina = useNina();
 const activeJob = (location.state?.activeJob as ActiveJob | undefined) || null;
 const aiApplication = (location.state?.aiApplication as AIApplicationData | undefined) || null;
+
+// Set active job in NinaContext if passed via route
+useEffect(() => {
+  if (activeJob) {
+    nina.setActiveJob({
+      id: activeJob.id,
+      title: activeJob.title,
+      company: activeJob.company,
+      location: activeJob.meta?.split("·")[0]?.trim() || "",
+      why: activeJob.why,
+    });
+  }
+}, [activeJob?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+// Load saved drafts from NinaContext
+useEffect(() => {
+  if (nina.drafts.cv || nina.drafts.coverLetter || nina.drafts.interviewPrep || nina.drafts.strategy) {
+    setAiDocs((prev) => ({
+      ...prev,
+      cv: nina.drafts.cv || prev?.cv,
+      coverLetter: nina.drafts.coverLetter || prev?.coverLetter,
+      interviewPrep: nina.drafts.interviewPrep || prev?.interviewPrep,
+      strategy: nina.drafts.strategy || prev?.strategy,
+    }));
+  }
+}, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+// Generate document via OpenAI backend
+async function handleGenerate(type: "cv" | "coverLetter" | "interviewPrep" | "strategy") {
+  setIsLoading(true);
+  try {
+    let text = "";
+    if (type === "cv") text = await nina.generateServerCV();
+    else if (type === "coverLetter") text = await nina.generateServerCoverLetter();
+    else if (type === "interviewPrep") text = await nina.generateServerInterview();
+    else if (type === "strategy") text = await nina.generateServerStrategy();
+
+    setAiDocs((prev) => ({ ...prev, [type]: text }));
+    // Auto-select the generated doc
+    setSelectedDoc(type);
+  } catch (err) {
+    console.error("Generation failed:", err);
+  } finally {
+    setIsLoading(false);
+  }
+}
 const jobActionLinks = {
   apply: "https://company.com/apply/marketing-strategy-associate",
   original: "https://company.com/jobs/marketing-strategy-associate",
@@ -615,10 +663,12 @@ transition: "0.35s ease",
 
 
 <div style={docActions}>
+  <button type="button" onClick={() => handleGenerate(selectedDoc as any)} disabled={nina.generating} style={ghostButton}>
+    {nina.generating ? "Generiert..." : "Neu generieren"}
+  </button>
   <button type="button" onClick={handleCopy} style={ghostButton}>
     Kopieren
   </button>
-
   <button
     type="button"
     onClick={() => window.open(jobActionLinks.apply, "_blank")}
@@ -643,9 +693,39 @@ transition: "0.35s ease",
 
 
 <div style={chooserTopTextClean}>
-Nina schärft hier deinen Lebenslauf, dein Anschreiben und
-deine Interviewvorbereitung direkt auf Wirkung, Klarheit und
-Job-Fit.
+{nina.generating ? "Nina generiert..." : "Nina schärft hier deinen Lebenslauf, dein Anschreiben und deine Interviewvorbereitung direkt auf Wirkung, Klarheit und Job-Fit."}
+</div>
+
+<div style={{ display: "grid", gap: "6px", marginBottom: "16px", width: "100%" }}>
+  {[
+    { key: "cv" as const, label: "Lebenslauf erstellen" },
+    { key: "coverLetter" as const, label: "Anschreiben erstellen" },
+    { key: "interviewPrep" as const, label: "Interview vorbereiten" },
+    { key: "strategy" as const, label: "Strategie erstellen" },
+  ].map((item) => (
+    <button
+      key={item.key}
+      type="button"
+      disabled={nina.generating}
+      onClick={() => handleGenerate(item.key)}
+      style={{
+        width: "100%",
+        textAlign: "left",
+        padding: "10px 14px",
+        borderRadius: "12px",
+        border: "1px solid rgba(255,255,255,0.07)",
+        background: nina.drafts[item.key] ? "rgba(100,180,140,0.06)" : "rgba(255,255,255,0.03)",
+        color: "rgba(255,255,255,0.82)",
+        cursor: nina.generating ? "wait" : "pointer",
+        fontSize: "13px",
+        fontWeight: 600,
+        opacity: nina.generating ? 0.5 : 1,
+        transition: "all 0.2s ease",
+      }}
+    >
+      {nina.drafts[item.key] ? `✓ ${item.label}` : item.label}
+    </button>
+  ))}
 </div>
 
 

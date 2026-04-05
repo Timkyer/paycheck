@@ -1,6 +1,8 @@
 import { Router, Request, Response } from "express";
 import OpenAI from "openai";
 import { searchRealJobs } from "../lib/jobs";
+import { findOrCreateUser, addMessage, upsertProfile } from "../lib/db";
+import { isSupabaseConfigured } from "../lib/supabase";
 import {
   decideChatMode,
   buildSystemPrompt,
@@ -228,6 +230,41 @@ router.post("/", async (req: Request, res: Response) => {
       } catch (err: any) {
         console.error("OpenAI error:", err?.message || err);
         reply = buildFallbackReply(decision, latestMessage);
+      }
+    }
+
+    // ============================================
+    // ============================================
+    // 4.5. PERSIST TO DATABASE (non-blocking)
+    // ============================================
+    if (isSupabaseConfigured()) {
+      const userEmail = body.userId || body.email;
+      const convId = body.conversationId;
+      if (userEmail) {
+        (async () => {
+          try {
+            const dbUser = await findOrCreateUser(userEmail);
+            if (dbUser && convId) {
+              await addMessage(convId, "user", latestMessage);
+              await addMessage(convId, "assistant", reply);
+            }
+            if (dbUser && decision.profile) {
+              await upsertProfile(dbUser.id, {
+                name: clientProfile.name || null,
+                location: clientProfile.location || null,
+                background: decision.profile.background || null,
+                likes: decision.profile.likes || null,
+                dislikes: decision.profile.dislikes || null,
+                work_style: decision.profile.workStyle || null,
+                constraints: decision.profile.constraints || null,
+                goal: decision.profile.goal || null,
+                profile_build_percent: Math.round((6 - missingFields.length) / 6 * 100),
+              });
+            }
+          } catch (dbErr: any) {
+            console.error("DB persist error (non-blocking):", dbErr?.message);
+          }
+        })();
       }
     }
 

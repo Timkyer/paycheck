@@ -5,6 +5,10 @@ import cors from "cors";
 
 import chatRouter from "./routes/chat";
 import jobsRouter from "./routes/jobs";
+import voiceRouter from "./routes/voice";
+import dbRouter from "./routes/db";
+import generateRouter from "./routes/generate";
+import emailRouter from "./routes/email";
 
 // .env sauber laden
 dotenv.config({
@@ -19,6 +23,7 @@ console.log("PORT aus env:", process.env.PORT);
 console.log("OPENAI KEY geladen:", !!process.env.OPENAI_API_KEY);
 console.log("JOOBLE KEY geladen:", !!process.env.JOOBLE_API_KEY);
 console.log("JOB PROVIDER:", process.env.JOB_PROVIDER || "nicht gesetzt");
+console.log("SUPABASE:", !!process.env.SUPABASE_URL ? "konfiguriert" : "nicht konfiguriert");
 console.log("==================================");
 
 // App erstellen
@@ -73,6 +78,10 @@ app.get("/", (_req: Request, res: Response) => {
 // API Routes
 app.use("/api/chat", chatRouter);
 app.use("/api/jobs", jobsRouter);
+app.use("/api/voice", voiceRouter);
+app.use("/api/db", dbRouter);
+app.use("/api/generate", generateRouter);
+app.use("/api/email", emailRouter);
 
 // 404
 app.use((_req: Request, res: Response) => {

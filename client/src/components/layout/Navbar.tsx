@@ -73,7 +73,7 @@ Details
 {isLoggedIn && (
 <button
 type="button"
-onClick={() => navigate("/chat")}
+onClick={() => navigate("/nina")}
 style={isNovaActive ? navItemActive : navItemIdle}
 >
 Nina Hub
@@ -93,20 +93,10 @@ Application
 </div>
 
 <div style={rightZone}>
-{isLoggedIn && !isNovaActive ? (
-<button
-type="button"
-onClick={() => navigate("/chat")}
-style={softTopButton}
->
-Zurück zum Hub
-</button>
-) : null}
-
 {user?.isPremium ? (
-<div style={premiumPillActive}>
+<button type="button" onClick={() => navigate("/premium")} style={premiumPillActive}>
 Premium
-</div>
+</button>
 ) : (
 <button
 type="button"
@@ -296,6 +286,7 @@ border: "1px solid rgba(100,130,220,0.16)",
 color: "rgba(180,200,240,0.88)",
 fontSize: "12px",
 fontWeight: 700,
+cursor: "pointer",
 letterSpacing: "-0.01em",
 boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
 };

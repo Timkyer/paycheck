@@ -9,6 +9,7 @@ X,
 } from "lucide-react";
 import Navbar from "../components/layout/Navbar";
 import { sendChatMessage } from "../api/api";
+import { useNina } from "../context/NinaContext";
 
 
 type JobData = {
@@ -142,6 +143,41 @@ risks: [
 ],
 };
 
+// Connect to global Nina context
+const nina = useNina();
+
+// Set active job in Nina context on mount
+useEffect(() => {
+  nina.setActiveJob({
+    id: job.id,
+    title: job.title,
+    company: job.company,
+    location: job.location || job.meta || "",
+    description: job.why,
+    salary: job.salary,
+    url: job.url,
+    why: job.why,
+    strengths: job.strengths,
+    risks: job.risks,
+  });
+  return () => { nina.setActiveJob(null); };
+}, [job.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+// Get Decision Engine scores for this job
+const jobScores = useMemo(() => {
+  const matches = nina.computeMatches([{
+    id: job.id,
+    title: job.title,
+    company: job.company,
+    location: job.location || job.meta || "",
+    description: job.why,
+    why: job.why,
+    strengths: job.strengths,
+    risks: job.risks,
+  }]);
+  return matches[0] || { fitScore: 0, realityScore: 0, combinedScore: 0 };
+}, [job, nina.profile]); // eslint-disable-line react-hooks/exhaustive-deps
+
 const aiJobDetail = location.state?.aiJobDetail as AIJobDetail | null;
 const jobActionLinks = {
   apply: (job as any)?.url || "#",
@@ -261,6 +297,7 @@ navigate("/chat", { state: { fromDetail: true } });
 }
 
 function goToApplicationHub() {
+// Active job is already set in NinaContext
 navigate("/application-hub", {
 state: {
 activeJob: {
@@ -271,6 +308,8 @@ match: job.match,
 meta: job.meta,
 why: job.why,
 recommendation: job.recommendation || "",
+fitScore: jobScores.fitScore,
+realityScore: jobScores.realityScore,
 },
 entryMode: activeMode,
 },
@@ -429,6 +468,16 @@ async function runNovaPrompt(prompt: string) {
   setIsNovaLoading(true);
 
   try {
+    const profileContext = `
+Nutzerprofil:
+Richtung: ${(nina.profile.goal || []).join(", ") || "noch offen"}
+Stärken: ${(nina.profile.likes || []).join(", ") || "noch offen"}
+No-Gos: ${(nina.profile.dislikes || []).join(", ") || "keine"}
+Arbeitsstil: ${(nina.profile.workStyle || []).join(", ") || "noch offen"}
+Fit Score: ${jobScores.fitScore}%
+Reality Score: ${jobScores.realityScore}%
+`;
+
     const jobContext = `
 Jobtitel: ${job.title}
 Unternehmen: ${job.company}
@@ -437,7 +486,8 @@ Warum dieser Job passt: ${job.why}
 Stärken: ${job.strengths.join(", ")}
 Risiken: ${job.risks.join(", ")}
 Empfehlung: ${job.recommendation || "Keine zusätzliche Empfehlung vorhanden"}
-`;
+Fit Score: ${jobScores.fitScore}% | Reality Score: ${jobScores.realityScore}%
+${profileContext}`;
 
     const detailContext = `
 Schnelle Einordnung: ${quickDecisionText}

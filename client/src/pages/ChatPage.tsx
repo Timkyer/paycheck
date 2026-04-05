@@ -4,6 +4,7 @@ import Navbar from "../components/layout/Navbar";
 import { sendChatMessage, searchJobs } from "../api/api";
 import { useAuth } from "../context/AuthContext";
 import NinaCoreMini from "../components/chat/NovaCoreMini";
+import { speak, stopSpeaking, isOnboardingCompleted, setOnboardingCompleted, setPreferredMode } from "../services/voice";
 
 
 type Message = {
@@ -297,6 +298,50 @@ const [aiData, setAiData] = useState<AIResponseData | null>(null);
 
 const endRef = useRef<HTMLDivElement | null>(null);
 const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+// ============================================================
+// ============================================================
+// CHAT PAGE CENTER-OUT REVEAL
+// ============================================================
+// chatReveal stages: 0=center only, 1=center+right, 2=all, 3=done
+const CHAT_INTRO_KEY = "nina_chat_intro_completed";
+const chatIsFirstVisit = localStorage.getItem(CHAT_INTRO_KEY) !== "true";
+const [chatReveal, setChatReveal] = useState(0); // always start at 0 for center-out
+const chatRevealStarted = useRef(false);
+
+useEffect(() => {
+  if (chatRevealStarted.current) return;
+  chatRevealStarted.current = true;
+
+  if (chatIsFirstVisit) {
+    // INTRODUCING MODE: slower, with voice
+    const name = user?.firstName || "";
+    const b = 750; // boot delay
+    setTimeout(() => {
+      speak(`Willkommen${name ? `, ${name}` : ""}. Hier schreiben wir miteinander. Rechts baut sich deine Analyse auf.`).catch(() => {});
+    }, b);
+    setTimeout(() => setChatReveal(1), b + 400);     // right panel
+    setTimeout(() => setChatReveal(2), b + 900);     // left panels
+    setTimeout(() => {
+      setChatReveal(3);
+      localStorage.setItem(CHAT_INTRO_KEY, "true");
+    }, b + 1400);
+  } else {
+    // WELCOME-BACK MODE: fast, no voice
+    const b = 200;
+    setTimeout(() => setChatReveal(1), b);           // right panel
+    setTimeout(() => setChatReveal(2), b + 200);     // left panels
+    setTimeout(() => setChatReveal(3), b + 400);     // done
+  }
+}, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+// Reveal helpers — opacity only, no movement
+const isRevealing = chatReveal < 3;
+
+const panelVisible = (minStage: number): React.CSSProperties =>
+  chatReveal >= minStage
+    ? { opacity: 1, transition: "opacity 0.5s ease-out" }
+    : { opacity: 0, pointerEvents: "none" as const, transition: "opacity 0.5s ease-out" };
 
 const thinkingSteps = [
 "Nina liest deinen Input und erkennt erste Signale ...",
@@ -1117,6 +1162,7 @@ el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
 async function handleSend(customText?: string) {
   const value = (customText ?? input).trim();
   if (!value || typing) return;
+  if (isRevealing) return;
 
   // Mark hydrated on first real user interaction — enables persistence saves
   hydrated.current = true;
@@ -1241,18 +1287,16 @@ return (
 <span style={heroEyebrowDot} />
 NINA SESSION
 </div>
-
-<h1 style={heroTitle}>
-  {hasSeenNinaBefore
-    ? "Schön, dich wiederzusehen."
-    : "Jetzt lernen wir uns endlich mal kennen."}
-</h1>
-
-<p style={heroSubtitle}>
-  {hasSeenNinaBefore
-    ? "Lass uns da weitermachen, wo wir aufgehört haben — klarer, gezielter und mit deutlich besseren Entscheidungen."
-    : "Erzähl mir, wie du bisher gearbeitet hast, was dir daran gefallen hat und was nicht — dann finden wir gemeinsam heraus, wo deine stärksten Chancen wirklich liegen."}
-</p>
+    <h1 style={heroTitle}>
+      {hasSeenNinaBefore
+        ? "Schön, dich wiederzusehen."
+        : "Jetzt lernen wir uns endlich mal kennen."}
+    </h1>
+    <p style={heroSubtitle}>
+      {hasSeenNinaBefore
+        ? "Lass uns da weitermachen, wo wir aufgehört haben — klarer, gezielter und mit deutlich besseren Entscheidungen."
+        : "Erzähl mir, wie du bisher gearbeitet hast, was dir daran gefallen hat und was nicht — dann finden wir gemeinsam heraus, wo deine stärksten Chancen wirklich liegen."}
+    </p>
 </div>
 </section>
 
@@ -1263,7 +1307,7 @@ NINA SESSION
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
     .slice(0, 4);
   return (
-    <div style={sidebarCard}>
+    <div style={{ ...sidebarCard, opacity: chatReveal >= 2 ? 1 : 0, transition: "opacity 0.5s ease-out" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
         <div>
           <div style={sidebarEyebrow}>RECENT</div>
@@ -1308,7 +1352,7 @@ NINA SESSION
 
 {/* Job panel is now driven by Nina's conversation flow */}
 
-<div style={sidebarCard}>
+<div style={{ ...sidebarCard, opacity: chatReveal >= 2 ? 1 : 0, transition: "opacity 0.5s ease-out 0.13s" }}>
   <div style={sidebarEyebrow}>APPLICATION HUB</div>
   <div style={sidebarTitle}>Bewerbung & nächste Schritte</div>
 
@@ -1346,7 +1390,7 @@ NINA SESSION
   </button>
 </div>
 
-<div style={sidebarCard}>
+<div style={{ ...sidebarCard, opacity: chatReveal >= 2 ? 1 : 0, transition: "opacity 0.5s ease-out 0.26s" }}>
 <div style={sidebarEyebrow}>ACCOUNT</div>
 <div style={sidebarTitle}>Dein Zugriff</div>
 
@@ -1389,7 +1433,7 @@ Profil öffnen
 </div>
 </aside>
 
-<div style={chatShell}>
+<div style={{ ...chatShell, ...panelVisible(0) }}>
 <div style={chatShellGlow} />
 
 <div style={chatHeader}>
@@ -1697,7 +1741,7 @@ disabled={currentJobIndex === effectiveJobs.length - 1}
 <div style={inputLabel}>
   {hasSeenNinaBefore ? "Womit soll ich dir heute helfen?" : "Lass uns kurz anfangen"}
 </div>
-<VoiceEntryButton onClick={() => navigate("/voice")} />
+<VoiceEntryButton onClick={() => navigate("/nina?voice=1")} />
 </div>
 
 <div style={inputZoneInner}>
@@ -1735,7 +1779,7 @@ disabled={currentJobIndex === effectiveJobs.length - 1}
 </div>
 </div>
 
-<aside style={analysisShell}>
+<aside style={{ ...analysisShell, ...panelVisible(1) }}>
 <div style={analysisGlow} />
 
 {/* ── HEADER ── */}
@@ -2111,6 +2155,53 @@ return (
 }
 
 // buildAnalysis removed — all analysis is now driven by server data (aiData.interview)
+
+// ============================================================
+// VOICE + MODE SELECTION STYLES
+// ============================================================
+
+const modeSelectionRow: React.CSSProperties = {
+  display: "flex",
+  gap: "12px",
+  marginTop: "8px",
+};
+
+const modeButton: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+  border: "1px solid rgba(128,154,255,0.20)",
+  borderRadius: "16px",
+  padding: "14px 20px",
+  background: "linear-gradient(135deg, rgba(100,134,255,0.18), rgba(60,90,200,0.10))",
+  color: "rgba(220,232,255,0.92)",
+  cursor: "pointer",
+  fontSize: "14px",
+  fontWeight: 700,
+  transition: "all 0.2s ease",
+};
+
+const modeButtonDot: React.CSSProperties = {
+  width: "8px",
+  height: "8px",
+  borderRadius: "50%",
+  background: "#dce8ff",
+  boxShadow: "0 0 10px rgba(220,232,255,0.8)",
+};
+
+const modeButtonAlt: React.CSSProperties = {
+  border: "1px solid rgba(255,255,255,0.08)",
+  borderRadius: "16px",
+  padding: "14px 20px",
+  background: "rgba(255,255,255,0.04)",
+  color: "rgba(255,255,255,0.76)",
+  cursor: "pointer",
+  fontSize: "14px",
+  fontWeight: 700,
+  transition: "all 0.2s ease",
+};
+
+// ============================================================
 
 const page: React.CSSProperties = {
 minHeight: "100vh",

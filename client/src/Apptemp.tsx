@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
+import { NinaProvider } from "./context/NinaContext";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 
 import LandingPage from "./pages/LandingPage";
@@ -12,10 +13,12 @@ import NovaHubPage from "./pages/NovaHubPage";
 import ChatPage from "./pages/ChatPage";
 import ApplicationHubPage from "./pages/ApplicationHubPage";
 import JobDetailPage from "./pages/JobDetailPage";
+// Voice/speaking mode lives inside NinaHub (focusMode state)
 
 export default function App() {
   return (
     <AuthProvider>
+      <NinaProvider>
       <BrowserRouter>
         <Routes>
           {/* Public */}
@@ -28,13 +31,13 @@ export default function App() {
           {/* Main Flow erstmal offen lassen */}
           <Route path="/nina" element={<NovaHubPage />} />
           <Route path="/chat" element={<ChatPage />} />
+          {/* Voice/speaking mode is focusMode inside NinaHub */}
           <Route path="/application-hub" element={<ApplicationHubPage />} />
           <Route path="/job-detail" element={<JobDetailPage />} />
 
           {/* Helper Redirects */}
           <Route path="/app" element={<Navigate to="/chat" replace />} />
-          <Route path="/nina-hub" element={<Navigate to="/chat" replace />} />
-          <Route path="/nina" element={<ChatPage />} />
+          <Route path="/nina-hub" element={<Navigate to="/nina" replace />} />
 
           {/* Protected only where really needed */}
           <Route
@@ -59,6 +62,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/landing" replace />} />
         </Routes>
       </BrowserRouter>
+      </NinaProvider>
     </AuthProvider>
   );
 }

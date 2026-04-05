@@ -56,6 +56,53 @@ export async function sendChatMessage(
   return response.json();
 }
 
+// Voice TTS — returns audio blob from ElevenLabs via server
+export async function synthesizeSpeech(text: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE}/voice/tts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, language: "de" }),
+  });
+  if (!response.ok) {
+    throw new Error("TTS request failed");
+  }
+  return response.blob();
+}
+
+// Document generation via OpenAI
+export async function generateDocument(type: "cv" | "cover-letter" | "interview" | "strategy", profile: any, job?: any): Promise<string> {
+  const response = await fetch(`${API_BASE}/generate/${type}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ profile, job }),
+  });
+  if (!response.ok) throw new Error("Generation failed");
+  const data = await response.json();
+  return data.text || "";
+}
+
+// Email preview
+export async function previewEmail(to: string, subject: string, body: string, senderName?: string) {
+  const response = await fetch(`${API_BASE}/email/preview`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ to, subject, body, senderName }),
+  });
+  if (!response.ok) throw new Error("Preview failed");
+  return response.json();
+}
+
+// Email send
+export async function sendEmail(to: string, subject: string, body: string, senderName?: string) {
+  const response = await fetch(`${API_BASE}/email/send`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ to, subject, body, senderName }),
+  });
+  if (!response.ok) throw new Error("Email send failed");
+  return response.json();
+}
+
 export async function searchJobs(query: string, location?: string, isPremium = false) {
   const response = await fetch(`${API_BASE}/jobs/search`, {
     method: "POST",
