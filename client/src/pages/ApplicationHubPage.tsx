@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Lock } from "lucide-react";
 import Navbar from "../components/layout/Navbar";
@@ -164,6 +164,8 @@ const [isLoading, setIsLoading] = useState(false);
 const [aiDocs, setAiDocs] = useState<AIApplicationData | null>(aiApplication);
 const [hubMode, setHubMode] = useState<HubMode>("idle");
 const [hoveredButton, setHoveredButton] = useState<string | null>(null);
+const [appMessages, setAppMessages] = useState<{ role: "user" | "assistant"; text: string }[]>([]);
+const appMessagesEndRef = useRef<HTMLDivElement | null>(null);
 
 
 const applicantName = user?.firstName
@@ -399,33 +401,37 @@ const visibleDoc =
 
 async function handleSendToNina() {
   if (!coachInput.trim() || isLoading) return;
-
+  const userText = coachInput.trim();
+  setCoachInput("");
+  setAppMessages((prev) => [...prev, { role: "user", text: userText }]);
   setIsLoading(true);
 
   try {
+    const profileCtx = `Profil: ${(nina.profile.goal || []).join(", ")} | Stärken: ${(nina.profile.likes || []).join(", ")}`;
     const context = `
-Du bist im Application Hub.
+Du bist im Application Hub. Antworte direkt und hilfreich.
 
-Aktiver Job:
-${activeJob?.title || "kein Job"} bei ${activeJob?.company || ""}
+${profileCtx}
 
-Aktueller Lebenslauf:
-${aiDocs?.cv || visibleDoc.content || "Standard CV"}
+Aktiver Job: ${activeJob?.title || "kein Job"} bei ${activeJob?.company || ""}
+Aktuelles Dokument: ${selectedDoc}
 
-Frage:
-${coachInput}
+Frage: ${userText}
 `;
 
     const data = await sendChatMessage(context);
+    const reply = data?.reply || "Nina konnte gerade nicht antworten.";
+    setAppMessages((prev) => [...prev, { role: "assistant", text: reply }]);
 
     if (data?.application) {
       setAiDocs(data.application);
     }
   } catch (e) {
     console.error("Application error", e);
+    setAppMessages((prev) => [...prev, { role: "assistant", text: "Es gab ein Problem. Versuche es nochmal." }]);
   } finally {
     setIsLoading(false);
-    setCoachInput("");
+    setTimeout(() => appMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 100);
   }
 }
 
@@ -795,18 +801,26 @@ schärfen.
 </div>
 
 
-<div style={coachInfoBoxCompact}>
-<div style={coachInfoTitle}>Nina kann für dich:</div>
-<div style={coachInfoListCompact}>
-<div>• Lebenslauf stärker auf den Job zuschneiden</div>
-<div>• Anschreiben klarer und überzeugender machen</div>
-<div>• Schwächen direkt erkennen</div>
-<div>• Interviewantworten strukturieren</div>
-<div>• Motivation und Profil schärfer herausarbeiten</div>
-</div>
-</div>
-
-
+{/* Conversation messages */}
+{appMessages.length > 0 && (
+  <div style={{ maxHeight: "280px", overflowY: "auto", display: "grid", gap: "8px", marginBottom: "14px", padding: "4px 0" }}>
+    {appMessages.map((msg, i) => (
+      <div key={i} style={{
+        padding: "10px 14px",
+        borderRadius: "14px",
+        fontSize: "14px",
+        lineHeight: 1.55,
+        ...(msg.role === "user"
+          ? { background: "linear-gradient(135deg, rgba(232,241,255,0.12), rgba(210,226,255,0.06))", border: "1px solid rgba(255,255,255,0.10)", textAlign: "right" as const, color: "rgba(255,255,255,0.90)" }
+          : { background: "linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.025))", border: "1px solid rgba(255,255,255,0.07)", color: "rgba(245,248,255,0.88)" }
+        ),
+      }}>
+        {msg.text}
+      </div>
+    ))}
+    <div ref={appMessagesEndRef} />
+  </div>
+)}
 
 <div style={coachInputWrap}>
 <textarea
@@ -818,7 +832,24 @@ e.target.style.height = `${e.target.scrollHeight}px`;
 }}
 placeholder="Was soll Nina für dich verbessern?"
 rows={1}
-style={coachTextarea}
+style={{
+  width: "100%",
+  resize: "none",
+  minHeight: "40px",
+  height: "60px",
+  borderRadius: "16px",
+  border: "1px solid rgba(255,255,255,0.08)",
+  background: "linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.025))",
+  color: "white",
+  padding: "8px 16px",
+  fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', sans-serif",
+  fontSize: "15.5px",
+  fontWeight: 600,
+  lineHeight: 1.55,
+  letterSpacing: "-0.02em",
+  outline: "none",
+  overflow: "hidden",
+}}
 onKeyDown={(e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
@@ -826,7 +857,6 @@ onKeyDown={(e) => {
   }
 }}
 />
-
 
 <button
   type="button"
@@ -836,7 +866,6 @@ onKeyDown={(e) => {
 >
   {isLoading ? "Nina arbeitet..." : "An Nina senden"}
 </button>
-
 
 <button
 type="button"
