@@ -770,7 +770,7 @@ Premium freischalten
 
     {/* VOICE: Speaking mode — compact */}
     {hubMode === "voice" && (
-      <div style={{ ...voiceOnlyWrap, minHeight: "auto", paddingTop: "12px", paddingBottom: "0px", gap: "0px" }}>
+      <div style={{ ...voiceOnlyWrap, minHeight: "auto", paddingTop: "16px", paddingBottom: "20px", gap: "0px" }}>
         <div style={voiceTopLabel}>VOICE MODE</div>
         <div style={{ ...voiceCoreTitle, marginBottom: "8px" }}>Nina Core</div>
         <div style={{ ...voiceCoreStage, height: "300px" }}>
@@ -785,10 +785,10 @@ Premium freischalten
           <div style={coreArcB} />
           <div style={coreDot} />
         </div>
-        <div style={{ ...voiceInfoText, marginBottom: "10px" }}>
+        <div style={{ ...voiceInfoText, marginBottom: "16px" }}>
           Sprich mit Nina — sie hilft dir bei deiner Bewerbung in Echtzeit.
         </div>
-        <button type="button" onClick={() => setHubMode("write")} onMouseEnter={() => setHoveredButton("voice-back")} onMouseLeave={() => setHoveredButton(null)} style={{ ...(voiceBackHovered ? actionButtonHover : actionButtonBase), marginBottom: "0px" }}>
+        <button type="button" onClick={() => setHubMode("write")} onMouseEnter={() => setHoveredButton("voice-back")} onMouseLeave={() => setHoveredButton(null)} style={voiceBackHovered ? actionButtonHover : actionButtonBase}>
           Zurück zum Schreiben
         </button>
       </div>
