@@ -1,153 +1,136 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { useNina } from "../../context/NinaContext";
 import { sendEmail } from "../../api/api";
 
-type ComposeProps = {
-  onClose: () => void;
-  jobTitle?: string;
-  jobCompany?: string;
-  recipientEmail?: string;
-};
+type Props = { onClose: () => void; jobTitle?: string; jobCompany?: string; recipientEmail?: string };
+type SendState = "draft" | "sending" | "sent" | "failed";
 
-type SendState = "draft" | "ready" | "sending" | "sent" | "failed";
-
-export default function ComposeOverlay({ onClose, jobTitle, jobCompany, recipientEmail }: ComposeProps) {
+export default function ComposeOverlay({ onClose, jobTitle, jobCompany, recipientEmail }: Props) {
   const nina = useNina();
-  const [reveal, setReveal] = useState(0);
+  const [rv, setRv] = useState(0);
   const [to, setTo] = useState(recipientEmail || "");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
-  const [sendState, setSendState] = useState<SendState>("draft");
-  const [downloading, setDownloading] = useState<string | null>(null);
+  const [ss, setSs] = useState<SendState>("draft");
+  const [dl, setDl] = useState<string | null>(null);
 
-  const name = nina.profile.name || "Bewerber";
+  const nm = nina.profile.name || "Bewerber";
   const role = jobTitle || nina.activeJob?.title || "";
-  const company = jobCompany || nina.activeJob?.company || "";
+  const co = jobCompany || nina.activeJob?.company || "";
 
   useEffect(() => {
-    setSubject(role ? `Bewerbung als ${role}${company ? ` — ${name}` : ""}` : `Bewerbung — ${name}`);
-    setBody(nina.drafts.coverLetter || `Sehr geehrte Damen und Herren,\n\nmit großem Interesse bewerbe ich mich auf die Position${role ? ` als ${role}` : ""}${company ? ` bei ${company}` : ""}.\n\nMit freundlichen Grüßen\n${name}`);
-    setTimeout(() => setReveal(1), 60);
-    setTimeout(() => setReveal(2), 250);
-    setTimeout(() => setReveal(3), 450);
-    setTimeout(() => setReveal(4), 650);
-    setTimeout(() => setReveal(5), 850);
-    setTimeout(() => setReveal(6), 1050);
+    setSubject(role ? `Bewerbung als ${role}${co ? ` — ${nm}` : ""}` : `Bewerbung — ${nm}`);
+    setBody(nina.drafts.coverLetter || `Sehr geehrte Damen und Herren,\n\nmit großem Interesse bewerbe ich mich auf die Position${role ? ` als ${role}` : ""}${co ? ` bei ${co}` : ""}.\n\nMit freundlichen Grüßen\n${nm}`);
+    [80, 280, 480, 680, 880, 1080, 1280].forEach((d, i) => setTimeout(() => setRv(i + 1), d));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const attachments = [
-    nina.drafts.cv ? { name: `Lebenslauf_${name.replace(/\s/g, "_")}.pdf`, type: "cv" as const, size: "~24 KB" } : null,
-    nina.drafts.coverLetter ? { name: `Anschreiben_${(role || "Bewerbung").replace(/\s/g, "_")}.pdf`, type: "coverLetter" as const, size: "~18 KB" } : null,
-    nina.drafts.interviewPrep ? { name: "Interview_Prep.pdf", type: "interviewPrep" as const, size: "~12 KB" } : null,
-  ].filter(Boolean) as { name: string; type: "cv" | "coverLetter" | "interviewPrep" | "strategy"; size: string }[];
+  // All possible documents
+  const allDocs = [
+    { id: "cv", label: "Lebenslauf", ready: !!nina.drafts.cv },
+    { id: "coverLetter", label: "Anschreiben", ready: !!nina.drafts.coverLetter },
+    { id: "interviewPrep", label: "Interview Vorbereitung", ready: !!nina.drafts.interviewPrep },
+    { id: "strategy", label: "Bewerbungsstrategie", ready: !!nina.drafts.strategy },
+    { id: "motivation", label: "Motivationsschreiben", ready: !!nina.drafts.coverLetter },
+    { id: "summary", label: "Application Summary", ready: !!nina.drafts.cv },
+    { id: "strengths", label: "Stärken-Profil", ready: (nina.profile.likes?.length || 0) > 0 },
+    { id: "notes", label: "Interview Notes", ready: !!nina.drafts.interviewPrep },
+  ];
+  const readyDocs = allDocs.filter((d) => d.ready);
+  const readyCount = readyDocs.length;
 
-  async function handleDownload(type: "cv" | "coverLetter" | "interviewPrep" | "strategy") {
-    setDownloading(type);
-    try { await nina.downloadDraftPDF(type); } catch {}
-    setDownloading(null);
-  }
+  async function handleDl(type: string) { setDl(type); try { await nina.downloadDraftPDF(type as any); } catch {} setDl(null); }
+  async function handleSend() { if (!to.trim() || !body.trim()) return; setSs("sending"); try { const r = await sendEmail(to.trim(), subject, body, nm); setSs(r.success ? "sent" : "failed"); } catch { setSs("failed"); } }
 
-  async function handleSend() {
-    if (!to.trim() || !body.trim()) return;
-    setSendState("sending");
-    try {
-      const result = await sendEmail(to.trim(), subject, body, name);
-      setSendState(result.success ? "sent" : "failed");
-    } catch { setSendState("failed"); }
-  }
+  const ok = to.trim().length > 0 && body.trim().length > 0;
+  const vis = (min: number): React.CSSProperties => rv >= min ? { opacity: 1, transform: "translateY(0)", transition: "opacity 0.5s ease-out, transform 0.5s ease-out" } : { opacity: 0, transform: "translateY(8px)", transition: "opacity 0.5s ease-out, transform 0.5s ease-out" };
 
-  const isReady = to.trim().length > 0 && body.trim().length > 0;
-  const docCount = attachments.length;
-  const s = (min: number): React.CSSProperties => reveal >= min ? { opacity: 1, transform: "translateY(0)", transition: "opacity 0.5s ease-out, transform 0.5s ease-out" } : { opacity: 0, transform: "translateY(8px)", transition: "opacity 0.5s ease-out, transform 0.5s ease-out" };
-
-  // ── SUCCESS STATE ──
-  if (sendState === "sent") {
-    return (
-      <div style={ov}>
-        <div style={{ ...card, ...cardVis }}>
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "70px 40px", textAlign: "center", gap: "16px" }}>
-            <div style={{ width: "16px", height: "16px", borderRadius: "50%", background: "radial-gradient(circle, rgba(120,220,160,0.95), rgba(70,180,110,0.7))", boxShadow: "0 0 24px rgba(120,220,160,0.4)" }} />
-            <div style={{ fontSize: "22px", fontWeight: 700, color: "rgba(240,245,255,0.95)" }}>Bewerbung erfolgreich gesendet</div>
-            <div style={{ fontSize: "14px", color: "rgba(255,255,255,0.45)" }}>Nina hat diese Bewerbung protokolliert.</div>
-            <button type="button" onClick={onClose} style={{ marginTop: "12px", border: "1px solid rgba(100,130,220,0.14)", borderRadius: "14px", padding: "12px 28px", background: "rgba(14,20,38,0.6)", color: "rgba(255,255,255,0.65)", cursor: "pointer", fontSize: "14px", fontWeight: 600 }}>Schließen</button>
-          </div>
-        </div>
+  if (ss === "sent") return (
+    <div style={ov}><div style={{ ...card, ...cVis }}>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "80px 40px", textAlign: "center", gap: "18px" }}>
+        <div style={{ width: "16px", height: "16px", borderRadius: "50%", background: "radial-gradient(circle, rgba(120,220,160,0.95), rgba(70,180,110,0.7))", boxShadow: "0 0 28px rgba(120,220,160,0.4)" }} />
+        <div style={{ fontSize: "22px", fontWeight: 700, color: "rgba(240,245,255,0.95)" }}>Bewerbung erfolgreich gesendet</div>
+        <div style={{ fontSize: "14px", color: "rgba(255,255,255,0.42)", maxWidth: "340px", lineHeight: 1.6 }}>Nina hat diese Bewerbung protokolliert. Du kannst den Status später im Application Hub einsehen.</div>
+        <button type="button" onClick={onClose} style={{ marginTop: "10px", border: "1px solid rgba(80,110,200,0.14)", borderRadius: "14px", padding: "13px 30px", background: "rgba(12,18,34,0.6)", color: "rgba(255,255,255,0.60)", cursor: "pointer", fontSize: "14px", fontWeight: 600 }}>Schließen</button>
       </div>
-    );
-  }
+    </div></div>
+  );
 
   return (
     <div style={ov} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div style={{ ...card, ...(reveal >= 1 ? cardVis : cardHid) }}>
+      <div style={{ ...card, ...(rv >= 1 ? cVis : cHid) }}>
 
-        {/* ── HEADER ── */}
-        <div style={{ ...hdr, ...s(2) }}>
-          <div>
-            <div style={{ fontSize: "19px", fontWeight: 700, color: "rgba(240,245,255,0.95)", letterSpacing: "-0.02em" }}>Bewerbung senden</div>
-            <div style={{ fontSize: "11px", color: "rgba(130,165,240,0.60)", marginTop: "3px", letterSpacing: "0.04em" }}>PREPARED BY NINA</div>
+        {/* TOP SPACING + HEADER */}
+        <div style={{ padding: "28px 32px 16px", borderBottom: "1px solid rgba(70,100,180,0.10)", ...vis(2) }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+            <div>
+              <div style={{ fontSize: "20px", fontWeight: 700, color: "rgba(240,245,255,0.96)", letterSpacing: "-0.02em" }}>Bewerbung senden</div>
+              <div style={{ fontSize: "11px", color: "rgba(120,155,230,0.58)", marginTop: "4px", letterSpacing: "0.06em", fontWeight: 600 }}>PREPARED BY NINA</div>
+            </div>
+            <button type="button" onClick={onClose} style={{ border: "none", background: "none", color: "rgba(255,255,255,0.25)", cursor: "pointer", fontSize: "20px", padding: "4px 8px", lineHeight: 1 }}>✕</button>
           </div>
-          <button type="button" onClick={onClose} style={{ border: "none", background: "none", color: "rgba(255,255,255,0.30)", cursor: "pointer", fontSize: "20px", padding: "8px", lineHeight: 1 }}>✕</button>
+          {role && (
+            <div style={{ marginTop: "12px", display: "flex", gap: "10px", alignItems: "center" }}>
+              <div style={{ padding: "5px 12px", borderRadius: "8px", border: "1px solid rgba(80,110,200,0.14)", background: "rgba(50,70,140,0.10)", fontSize: "12px", color: "rgba(150,180,240,0.82)", fontWeight: 600 }}>{role}</div>
+              {co && <div style={{ fontSize: "13px", color: "rgba(255,255,255,0.38)" }}>{co}</div>}
+            </div>
+          )}
+          <div style={{ marginTop: "14px", fontSize: "13px", color: "rgba(255,255,255,0.38)", lineHeight: 1.55 }}>
+            Nina has prepared your application package for final review. Check recipient, message and attached documents before sending.
+          </div>
         </div>
 
-        {/* ── JOB SNAPSHOT ── */}
-        {role && (
-          <div style={{ ...s(2), padding: "0 28px 12px", display: "flex", gap: "12px", alignItems: "center" }}>
-            <div style={{ padding: "6px 12px", borderRadius: "10px", border: "1px solid rgba(100,130,220,0.12)", background: "rgba(60,90,180,0.08)", fontSize: "12px", color: "rgba(160,188,255,0.80)", fontWeight: 600 }}>{role}</div>
-            {company && <div style={{ fontSize: "13px", color: "rgba(255,255,255,0.40)" }}>{company}</div>}
-          </div>
-        )}
+        {/* MAIN BODY — 2 columns */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 240px", flex: 1, minHeight: "0" }}>
 
-        {/* ── FIELDS ── */}
-        <div style={{ ...s(3), padding: "0 28px", display: "grid", gap: "8px" }}>
-          <div style={fRow}><span style={fLbl}>An</span><input value={to} onChange={(e) => setTo(e.target.value)} placeholder="bewerbung@unternehmen.de" style={fInp} /></div>
-          <div style={fRow}><span style={fLbl}>Betreff</span><input value={subject} onChange={(e) => setSubject(e.target.value)} style={fInp} /></div>
-        </div>
-
-        {/* ── BODY ── */}
-        <div style={{ ...s(4), flex: 1, padding: "0 28px", display: "flex", flexDirection: "column" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 0 6px" }}>
-            <div style={{ fontSize: "10px", color: "rgba(130,165,240,0.50)", letterSpacing: "0.08em", fontWeight: 700 }}>VON NINA VORBEREITET</div>
-            <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.30)" }}>Editierbar</div>
+          {/* LEFT: Fields + Body */}
+          <div style={{ display: "flex", flexDirection: "column", borderRight: "1px solid rgba(70,100,180,0.08)", overflow: "hidden" }}>
+            <div style={{ padding: "16px 32px 0", display: "grid", gap: "6px", ...vis(3) }}>
+              <div style={fR}><span style={fL}>An</span><input value={to} onChange={(e) => setTo(e.target.value)} placeholder="bewerbung@unternehmen.de" style={fI} /></div>
+              <div style={fR}><span style={fL}>Betreff</span><input value={subject} onChange={(e) => setSubject(e.target.value)} style={fI} /></div>
+            </div>
+            <div style={{ flex: 1, padding: "0 32px", display: "flex", flexDirection: "column", ...vis(4) }}>
+              <div style={{ padding: "14px 0 4px", fontSize: "10px", color: "rgba(120,155,230,0.45)", letterSpacing: "0.08em", fontWeight: 700 }}>VON NINA VORBEREITET</div>
+              <textarea value={body} onChange={(e) => setBody(e.target.value)} style={bA} />
+            </div>
           </div>
-          <textarea value={body} onChange={(e) => setBody(e.target.value)} style={bArea} />
-        </div>
 
-        {/* ── ATTACHMENTS ── */}
-        <div style={{ ...s(5), padding: "14px 28px", borderTop: "1px solid rgba(100,130,220,0.08)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-            <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.35)", letterSpacing: "0.08em", fontWeight: 700 }}>APPLICATION PACKAGE</div>
-            <div style={{ fontSize: "11px", color: "rgba(140,220,170,0.65)" }}>{docCount} Dokument{docCount !== 1 ? "e" : ""} bereit</div>
-          </div>
-          <div style={{ display: "grid", gap: "8px" }}>
-            {attachments.length > 0 ? attachments.map((att, i) => (
-              <div key={i} style={attCard}>
-                <div style={attBadge}>PDF</div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: "13px", fontWeight: 600, color: "rgba(240,245,255,0.88)" }}>{att.name}</div>
-                  <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.35)", marginTop: "1px" }}>{att.size} · Bereit</div>
-                </div>
-                <button type="button" onClick={() => handleDownload(att.type)} style={dlBtn}>
-                  {downloading === att.type ? "..." : (
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <path d="M8 2v8M8 10L5 7M8 10l3-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                      <path d="M3 13h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
-                    </svg>
+          {/* RIGHT: Documents */}
+          <div style={{ padding: "18px 20px", overflowY: "auto", ...vis(5) }}>
+            <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.32)", letterSpacing: "0.08em", fontWeight: 700, marginBottom: "8px" }}>DOCUMENTS</div>
+            <div style={{ fontSize: "12px", color: "rgba(140,220,170,0.60)", marginBottom: "14px" }}>{readyCount} Dokumente bereit</div>
+            <div style={{ display: "grid", gap: "6px" }}>
+              {allDocs.map((doc, i) => (
+                <div key={doc.id} style={{ display: "flex", alignItems: "center", gap: "10px", padding: "9px 12px", borderRadius: "10px", border: `1px solid ${doc.ready ? "rgba(70,100,180,0.12)" : "rgba(255,255,255,0.04)"}`, background: doc.ready ? "rgba(14,20,38,0.50)" : "rgba(255,255,255,0.015)", opacity: rv >= 5 ? 1 : 0, transition: "opacity 0.4s ease-out", transitionDelay: `${i * 60}ms` }}>
+                  <div style={{ fontSize: "8px", fontWeight: 800, letterSpacing: "0.04em", color: doc.ready ? "rgba(120,155,230,0.85)" : "rgba(255,255,255,0.20)", padding: "5px 7px", borderRadius: "6px", background: doc.ready ? "rgba(50,70,140,0.16)" : "rgba(255,255,255,0.03)", border: `1px solid ${doc.ready ? "rgba(70,100,180,0.14)" : "rgba(255,255,255,0.04)"}` }}>PDF</div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontSize: "12px", fontWeight: 600, color: doc.ready ? "rgba(240,245,255,0.85)" : "rgba(255,255,255,0.25)" }}>{doc.label}</div>
+                  </div>
+                  <div style={{ fontSize: "10px", fontWeight: 600, color: doc.ready ? "rgba(140,220,170,0.70)" : "rgba(255,255,255,0.20)" }}>{doc.ready ? "Ready" : "—"}</div>
+                  {doc.ready && (
+                    <button type="button" onClick={() => handleDl(doc.id)} style={{ border: "1px solid rgba(70,100,180,0.10)", borderRadius: "6px", padding: "4px 7px", background: "rgba(255,255,255,0.02)", color: "rgba(150,180,240,0.60)", cursor: "pointer", fontSize: "12px", display: "grid", placeItems: "center" }}>
+                      {dl === doc.id ? "…" : <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M8 2v8M8 10L5 7M8 10l3-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/><path d="M3 13h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>}
+                    </button>
                   )}
-                </button>
-              </div>
-            )) : (
-              <div style={{ color: "rgba(255,255,255,0.30)", fontSize: "13px", padding: "8px 0" }}>Erstelle zuerst Unterlagen im Application Hub.</div>
-            )}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 
-        {/* ── FOOTER ── */}
-        <div style={{ ...s(6), display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 28px 20px", borderTop: "1px solid rgba(100,130,220,0.08)" }}>
-          <div style={{ fontSize: "12px", color: sendState === "failed" ? "rgba(255,160,140,0.75)" : "rgba(255,255,255,0.35)" }}>
-            {sendState === "sending" ? "Wird gesendet..." : sendState === "failed" ? "Fehlgeschlagen. Erneut versuchen." : isReady ? "Ready for final review" : "Empfänger eingeben"}
+        {/* FOOTER */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "18px 32px 24px", borderTop: "1px solid rgba(70,100,180,0.10)", ...vis(6) }}>
+          <div style={{ fontSize: "12px", color: ss === "failed" ? "rgba(255,160,140,0.75)" : "rgba(255,255,255,0.32)" }}>
+            {ss === "sending" ? "Wird gesendet..." : ss === "failed" ? "Fehlgeschlagen. Erneut versuchen." : ok ? `${readyCount} Dokumente angehängt · Ready for final review` : "Empfänger eingeben"}
           </div>
-          <button type="button" onClick={handleSend} disabled={!isReady || sendState === "sending"} style={{ border: "none", borderRadius: "14px", padding: "12px 28px", background: isReady ? "linear-gradient(135deg, rgba(90,130,255,0.95), rgba(60,100,240,0.85))" : "rgba(255,255,255,0.06)", color: isReady ? "white" : "rgba(255,255,255,0.3)", cursor: isReady ? "pointer" : "default", fontSize: "14px", fontWeight: 700, boxShadow: isReady ? "0 8px 28px rgba(60,100,220,0.25)" : "none", transition: "all 0.3s ease" }}>
-            {sendState === "sending" ? "Sendet..." : "Bewerbung senden"}
+          <button type="button" onClick={handleSend} disabled={!ok || ss === "sending"} style={{
+            border: "none", borderRadius: "16px", padding: "14px 32px",
+            background: ok ? "linear-gradient(135deg, rgba(121,154,255,0.96), rgba(75,109,241,0.82))" : "rgba(255,255,255,0.05)",
+            color: ok ? "white" : "rgba(255,255,255,0.25)", cursor: ok ? "pointer" : "default",
+            fontSize: "15px", fontWeight: 700,
+            boxShadow: ok ? "0 12px 32px rgba(60,94,220,0.28), inset 0 1px 0 rgba(255,255,255,0.08)" : "none",
+            transition: "all 0.3s ease",
+          }}>
+            {ss === "sending" ? "Sendet..." : "Bewerbung senden"}
           </button>
         </div>
 
@@ -156,16 +139,11 @@ export default function ComposeOverlay({ onClose, jobTitle, jobCompany, recipien
   );
 }
 
-// ── STYLES ──
-const ov: React.CSSProperties = { position: "fixed", inset: 0, zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(2,4,10,0.80)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)" };
-const card: React.CSSProperties = { width: "700px", maxHeight: "90vh", borderRadius: "22px", overflow: "hidden", border: "1px solid rgba(80,110,200,0.12)", background: "linear-gradient(180deg, rgba(10,16,32,0.96), rgba(6,10,20,0.98))", boxShadow: "0 50px 140px rgba(0,0,0,0.60), 0 0 50px rgba(50,80,200,0.05), inset 0 1px 0 rgba(255,255,255,0.03)", display: "flex", flexDirection: "column", transition: "opacity 0.45s ease, transform 0.45s cubic-bezier(0.33,1,0.68,1)" };
-const cardHid: React.CSSProperties = { opacity: 0, transform: "scale(0.95) translateY(20px)" };
-const cardVis: React.CSSProperties = { opacity: 1, transform: "scale(1) translateY(0)" };
-const hdr: React.CSSProperties = { display: "flex", justifyContent: "space-between", alignItems: "flex-start", padding: "22px 28px 14px", borderBottom: "1px solid rgba(80,110,200,0.08)" };
-const fRow: React.CSSProperties = { display: "grid", gridTemplateColumns: "56px 1fr", alignItems: "center" };
-const fLbl: React.CSSProperties = { fontSize: "12px", color: "rgba(255,255,255,0.38)", fontWeight: 600 };
-const fInp: React.CSSProperties = { border: "none", borderBottom: "1px solid rgba(80,110,200,0.10)", background: "none", color: "rgba(255,255,255,0.88)", fontSize: "14px", fontWeight: 500, padding: "9px 4px", outline: "none", fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif", transition: "border-color 0.2s ease" };
-const bArea: React.CSSProperties = { width: "100%", flex: 1, minHeight: "180px", resize: "none", border: "none", background: "none", color: "rgba(255,255,255,0.82)", padding: "8px 0 16px", outline: "none", fontSize: "14px", lineHeight: 1.7, fontWeight: 500, fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif", overflow: "auto" };
-const attCard: React.CSSProperties = { display: "flex", alignItems: "center", gap: "12px", padding: "11px 14px", borderRadius: "12px", border: "1px solid rgba(80,110,200,0.10)", background: "rgba(14,20,38,0.50)", backdropFilter: "blur(6px)" };
-const attBadge: React.CSSProperties = { fontSize: "9px", fontWeight: 800, letterSpacing: "0.06em", color: "rgba(130,165,240,0.90)", padding: "7px 9px", borderRadius: "8px", background: "rgba(50,75,160,0.14)", border: "1px solid rgba(80,110,200,0.14)" };
-const dlBtn: React.CSSProperties = { border: "1px solid rgba(80,110,200,0.12)", borderRadius: "8px", padding: "7px 9px", background: "rgba(255,255,255,0.025)", color: "rgba(160,188,255,0.65)", cursor: "pointer", display: "grid", placeItems: "center", transition: "background 0.2s ease" };
+const ov: React.CSSProperties = { position: "fixed", inset: 0, zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(2,4,10,0.82)", backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)" };
+const card: React.CSSProperties = { width: "860px", maxHeight: "92vh", minHeight: "620px", borderRadius: "22px", overflow: "hidden", border: "1px solid rgba(70,100,180,0.14)", background: "linear-gradient(180deg, rgba(8,14,28,0.97), rgba(5,8,18,0.99))", boxShadow: "0 50px 150px rgba(0,0,0,0.65), 0 0 60px rgba(40,70,180,0.06), inset 0 1px 0 rgba(255,255,255,0.025)", display: "flex", flexDirection: "column", transition: "opacity 0.45s ease, transform 0.45s cubic-bezier(0.33,1,0.68,1)" };
+const cHid: React.CSSProperties = { opacity: 0, transform: "scale(0.94) translateY(24px)" };
+const cVis: React.CSSProperties = { opacity: 1, transform: "scale(1) translateY(0)" };
+const fR: React.CSSProperties = { display: "grid", gridTemplateColumns: "56px 1fr", alignItems: "center" };
+const fL: React.CSSProperties = { fontSize: "12px", color: "rgba(255,255,255,0.35)", fontWeight: 600 };
+const fI: React.CSSProperties = { border: "none", borderBottom: "1px solid rgba(70,100,180,0.12)", background: "none", color: "rgba(255,255,255,0.85)", fontSize: "14px", fontWeight: 500, padding: "10px 4px", outline: "none", fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif" };
+const bA: React.CSSProperties = { width: "100%", flex: 1, minHeight: "160px", resize: "none", border: "none", background: "none", color: "rgba(255,255,255,0.80)", padding: "8px 0 16px", outline: "none", fontSize: "14px", lineHeight: 1.7, fontWeight: 500, fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif", overflow: "auto" };
