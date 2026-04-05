@@ -9,6 +9,7 @@ import voiceRouter from "./routes/voice";
 import dbRouter from "./routes/db";
 import generateRouter from "./routes/generate";
 import emailRouter from "./routes/email";
+import pdfRouter from "./routes/pdf";
 
 // .env sauber laden
 dotenv.config({
@@ -82,6 +83,7 @@ app.use("/api/voice", voiceRouter);
 app.use("/api/db", dbRouter);
 app.use("/api/generate", generateRouter);
 app.use("/api/email", emailRouter);
+app.use("/api/pdf", pdfRouter);
 
 // 404
 app.use((_req: Request, res: Response) => {

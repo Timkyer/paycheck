@@ -103,6 +103,28 @@ export async function sendEmail(to: string, subject: string, body: string, sende
   return response.json();
 }
 
+// PDF generation — returns blob for download
+export async function downloadPDF(title: string, content: string, type: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE}/pdf/generate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title, content, type }),
+  });
+  if (!response.ok) throw new Error("PDF generation failed");
+  return response.blob();
+}
+
+// Profile sync to database
+export async function syncProfileToDB(userId: string, profile: Record<string, any>) {
+  const response = await fetch(`${API_BASE}/db/profile/${userId}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(profile),
+  });
+  if (!response.ok) throw new Error("Profile sync failed");
+  return response.json();
+}
+
 export async function searchJobs(query: string, location?: string, isPremium = false) {
   const response = await fetch(`${API_BASE}/jobs/search`, {
     method: "POST",

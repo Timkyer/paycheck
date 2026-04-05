@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, ReactNode, useCallback } from "react";
-import { generateDocument, previewEmail, sendEmail } from "../api/api";
+import { generateDocument, previewEmail, sendEmail, downloadPDF } from "../api/api";
 
 // ============================================================
 // TYPES
@@ -87,9 +87,14 @@ type NinaState = {
   // Decision
   getRecommendation: () => { job: Job; reason: string } | null;
 
-  // Mode
+  // Mode + Page
   interactionMode: "chat" | "voice";
   setInteractionMode: (mode: "chat" | "voice") => void;
+  currentPage: "hub" | "chat" | "detail" | "application" | "other";
+  setCurrentPage: (page: "hub" | "chat" | "detail" | "application" | "other") => void;
+
+  // PDF
+  downloadDraftPDF: (type: keyof ApplicationDraft) => Promise<void>;
 };
 
 const NinaContext = createContext<NinaState | undefined>(undefined);
@@ -445,6 +450,28 @@ export function NinaProvider({ children }: { children: ReactNode }) {
     return { job: top, reason, fitScore: fit, realityScore: reality, combinedScore: combined };
   }, [jobMatches]);
 
+  // Current page tracking
+  const [currentPage, setCurrentPage] = useState<"hub" | "chat" | "detail" | "application" | "other">("other");
+
+  // PDF download
+  const downloadDraftPDF = useCallback(async (type: keyof ApplicationDraft) => {
+    const content = drafts[type];
+    if (!content) return;
+    const titleMap: Record<string, string> = {
+      cv: "Lebenslauf",
+      coverLetter: "Anschreiben",
+      interviewPrep: "Interview Vorbereitung",
+      strategy: "Bewerbungsstrategie",
+    };
+    const blob = await downloadPDF(titleMap[type] || type, content, type);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(titleMap[type] || type).replace(/\s/g, "_")}.pdf`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [drafts]);
+
   return (
     <NinaContext.Provider value={{
       profile, updateProfile,
@@ -456,6 +483,8 @@ export function NinaProvider({ children }: { children: ReactNode }) {
       emailPreview, prepareEmail, sendApplicationEmail,
       getRecommendation,
       interactionMode, setInteractionMode,
+      currentPage, setCurrentPage,
+      downloadDraftPDF,
     }}>
       {children}
     </NinaContext.Provider>
