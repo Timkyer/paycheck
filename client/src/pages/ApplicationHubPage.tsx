@@ -399,9 +399,9 @@ const visibleDoc =
       }
     : fallbackDoc;
 
-async function handleSendToNina() {
-  if (!coachInput.trim() || isLoading) return;
-  const userText = coachInput.trim();
+async function handleSendToNina(directText?: string) {
+  const userText = (directText || coachInput).trim();
+  if (!userText || isLoading) return;
   setCoachInput("");
   setAppMessages((prev) => [...prev, { role: "user", text: userText }]);
   setIsLoading(true);
@@ -447,8 +447,8 @@ navigator.clipboard.writeText(visibleDoc.content).catch(() => {});
 
 
 function applyPrompt(prompt: string) {
-setCoachInput(prompt);
 if (hubMode === "idle") setHubMode("write");
+handleSendToNina(prompt);
 }
 return (
 <div style={page}>
@@ -700,6 +700,25 @@ Premium freischalten
               </div>
             </div>
           </div>
+
+          {/* Suggested prompts — same as Detail Page */}
+          {appMessages.length === 0 && (
+            <div style={{ marginTop: "18px" }}>
+              <div style={{ color: "rgba(255,255,255,0.46)", fontSize: "12px", letterSpacing: "0.05em", marginBottom: "10px" }}>Starte direkt mit:</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                {[
+                  "Erstelle meinen Lebenslauf",
+                  "Schreibe ein Anschreiben",
+                  "Bereite mich aufs Interview vor",
+                  "Erstelle eine Bewerbungsstrategie",
+                ].map((prompt) => (
+                  <button key={prompt} type="button" onClick={() => applyPrompt(prompt)} disabled={isLoading} style={{ textAlign: "left", padding: "10px 12px", borderRadius: "14px", border: "1px solid rgba(255,255,255,0.08)", background: "rgba(255,255,255,0.03)", color: "rgba(255,255,255,0.78)", cursor: "pointer", fontSize: "13px", fontWeight: 500, lineHeight: 1.4 }}>
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Chat messages */}
           {appMessages.length > 0 && (
