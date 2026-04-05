@@ -99,22 +99,24 @@ function copyToClipboard(text: string) {
 const nina = useNina();
 
 // ── Entry animation ──
-// Stages: 0=right+hero visible, 1=center, 2=left docs, 3=left improve, 4=left premium, 5=done
+// 0=right+hero, 1=center, 2=docs header, 3=doc items, 4=improve header, 5=improve items, 6=premium, 7=done
 const [appReveal, setAppReveal] = useState(0);
 
 useEffect(() => {
-  const b = 150;
-  setTimeout(() => setAppReveal(1), b);       // center
-  setTimeout(() => setAppReveal(2), b + 200);  // left docs
-  setTimeout(() => setAppReveal(3), b + 350);  // left improve
-  setTimeout(() => setAppReveal(4), b + 500);  // left premium
-  setTimeout(() => setAppReveal(5), b + 650);  // done
+  const b = 200;
+  setTimeout(() => setAppReveal(1), b);        // center
+  setTimeout(() => setAppReveal(2), b + 300);   // docs header
+  setTimeout(() => setAppReveal(3), b + 500);   // doc items
+  setTimeout(() => setAppReveal(4), b + 700);   // improve header
+  setTimeout(() => setAppReveal(5), b + 900);   // improve items
+  setTimeout(() => setAppReveal(6), b + 1100);  // premium
+  setTimeout(() => setAppReveal(7), b + 1300);  // done
 }, []);
 
 const appVis = (minStage: number, withSlide = false): React.CSSProperties =>
   appReveal >= minStage
-    ? { opacity: 1, transform: "translateY(0)", transition: "opacity 0.5s ease-out, transform 0.5s ease-out" }
-    : { opacity: 0, ...(withSlide ? { transform: "translateY(8px)" } : {}), pointerEvents: "none" as const, transition: "opacity 0.5s ease-out, transform 0.5s ease-out" };
+    ? { opacity: 1, transform: "translateY(0)", transition: "opacity 0.6s ease-out, transform 0.6s ease-out" }
+    : { opacity: 0, ...(withSlide ? { transform: "translateY(8px)" } : {}), pointerEvents: "none" as const, transition: "opacity 0.6s ease-out, transform 0.6s ease-out" };
 
 const activeJob = (location.state?.activeJob as ActiveJob | undefined) || null;
 const aiApplication = (location.state?.aiApplication as AIApplicationData | undefined) || null;
@@ -547,7 +549,7 @@ darauf zugeschnitten wird.
 <div style={panelTitle}>Deine Bewerbungs-Module</div>
 
 
-<div style={docList}>
+<div style={{ ...docList, ...appVis(3, true) }}>
 {docs.map((doc) => (
 <button
 key={doc.id}
@@ -572,11 +574,11 @@ selectedDoc === doc.id
 </div>
 
 
-<div style={{ ...improveBox, ...appVis(3, true) }}>
+<div style={{ ...improveBox, ...appVis(4, true) }}>
 <div style={improveTitle}>Wichtige Optimierungen</div>
 
 
-<div style={improveGrid}>
+<div style={{ ...improveGrid, ...appVis(5, true) }}>
 <button
 type="button"
 style={improveButton}
@@ -623,7 +625,7 @@ Schwächen finden
 </div>
 
 
-<div style={{ ...premiumBenefitBox, ...appVis(4, true) }}>
+<div style={{ ...premiumBenefitBox, ...appVis(6, true) }}>
 <div style={premiumBenefitTitle}>Was Premium dir bringt</div>
 
 
@@ -779,7 +781,7 @@ Premium freischalten
           <button type="button" style={primaryButtonWide} onClick={handleSendToNina} disabled={isLoading}>
             {isLoading ? "Nina analysiert ..." : "An Nina senden"}
           </button>
-          <button type="button" onClick={() => setHubMode("voice")} onMouseEnter={() => setHoveredButton("write-voice")} onMouseLeave={() => setHoveredButton(null)} style={{ ...(writeVoiceHovered ? actionButtonHover : actionButtonBase), paddingRight: "28px" }}>
+          <button type="button" onClick={() => setHubMode("voice")} onMouseEnter={() => setHoveredButton("write-voice")} onMouseLeave={() => setHoveredButton(null)} style={{ ...(writeVoiceHovered ? actionButtonHover : actionButtonBase), paddingRight: "34px" }}>
             <MiniWaveIcon />
             <span>Mit Nina sprechen</span>
           </button>
