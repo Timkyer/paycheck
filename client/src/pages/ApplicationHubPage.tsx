@@ -779,7 +779,7 @@ Premium freischalten
           <button type="button" style={primaryButtonWide} onClick={handleSendToNina} disabled={isLoading}>
             {isLoading ? "Nina analysiert ..." : "An Nina senden"}
           </button>
-          <button type="button" onClick={() => setHubMode("voice")} onMouseEnter={() => setHoveredButton("write-voice")} onMouseLeave={() => setHoveredButton(null)} style={writeVoiceHovered ? actionButtonHover : actionButtonBase}>
+          <button type="button" onClick={() => setHubMode("voice")} onMouseEnter={() => setHoveredButton("write-voice")} onMouseLeave={() => setHoveredButton(null)} style={{ ...(writeVoiceHovered ? actionButtonHover : actionButtonBase), paddingRight: "28px" }}>
             <MiniWaveIcon />
             <span>Mit Nina sprechen</span>
           </button>
