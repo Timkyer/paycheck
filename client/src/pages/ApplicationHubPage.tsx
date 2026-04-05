@@ -792,7 +792,7 @@ Premium freischalten
 <div style={docActions}>
   <button
     type="button"
-    onClick={() => window.open(jobActionLinks.apply, "_blank")}
+    onClick={() => nina.openCompose()}
     style={applyButtonTop}
   >
     Jetzt bewerben

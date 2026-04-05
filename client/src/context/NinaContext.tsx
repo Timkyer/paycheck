@@ -87,6 +87,11 @@ type NinaState = {
   // Decision
   getRecommendation: () => { job: Job; reason: string } | null;
 
+  // Compose
+  composeOpen: boolean;
+  openCompose: () => void;
+  closeCompose: () => void;
+
   // Mode + Page
   interactionMode: "chat" | "voice";
   setInteractionMode: (mode: "chat" | "voice") => void;
@@ -452,6 +457,9 @@ export function NinaProvider({ children }: { children: ReactNode }) {
 
   // Current page tracking
   const [currentPage, setCurrentPage] = useState<"hub" | "chat" | "detail" | "application" | "other">("other");
+  const [composeOpen, setComposeOpen] = useState(false);
+  const openCompose = useCallback(() => setComposeOpen(true), []);
+  const closeCompose = useCallback(() => setComposeOpen(false), []);
 
   // PDF download
   const downloadDraftPDF = useCallback(async (type: keyof ApplicationDraft) => {
@@ -484,6 +492,7 @@ export function NinaProvider({ children }: { children: ReactNode }) {
       getRecommendation,
       interactionMode, setInteractionMode,
       currentPage, setCurrentPage,
+      composeOpen, openCompose, closeCompose,
       downloadDraftPDF,
     }}>
       {children}

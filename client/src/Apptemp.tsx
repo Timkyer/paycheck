@@ -2,6 +2,14 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import { NinaProvider } from "./context/NinaContext";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
+import ComposeOverlay from "./components/compose/ComposeOverlay";
+import { useNina } from "./context/NinaContext";
+
+function GlobalComposeOverlay() {
+  const { composeOpen, closeCompose, activeJob } = useNina();
+  if (!composeOpen) return null;
+  return <ComposeOverlay onClose={closeCompose} jobTitle={activeJob?.title} jobCompany={activeJob?.company} recipientEmail={activeJob?.url || ""} />;
+}
 
 import LandingPage from "./pages/LandingPage";
 import LoginPage from "./pages/LoginPage";
@@ -62,6 +70,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/landing" replace />} />
         </Routes>
       </BrowserRouter>
+      <GlobalComposeOverlay />
       </NinaProvider>
     </AuthProvider>
   );

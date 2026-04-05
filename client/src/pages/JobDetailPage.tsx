@@ -642,7 +642,7 @@ return (
   <button
     type="button"
     style={primaryButtonWide}
-    onClick={goToApplicationHub}
+    onClick={() => nina.openCompose()}
   >
     <span style={buttonInner}>
       <ArrowRight size={16} />
