@@ -705,20 +705,22 @@ Premium freischalten
     {/* IDLE: Mode selection */}
     {hubMode === "idle" && (
       <div style={chooserWrap}>
-        <div style={chooserTopMini}>Nina</div>
-        <div style={chooserTopTextClean}>
-          Nina hilft dir, deine Bewerbungsunterlagen zu erstellen, zu verbessern und auf den Job zuzuschneiden.
-        </div>
-        <div style={chooserCoreStage}>
-          <div style={chooserAmbientGlow} />
-          <div style={chooserCoreGlowLarge} />
-          <div style={chooserCoreGlowSoft} />
-          <div style={chooserRingOuter} />
-          <div style={chooserRingMid} />
-          <div style={chooserRingInner} />
-          <div style={chooserArcOuter} />
-          <div style={chooserArcInner} />
-          <div style={chooserCoreDotLarge} />
+        <div style={{ filter: "blur(4px)", opacity: 0.6, transition: "filter 0.4s ease, opacity 0.4s ease" }}>
+          <div style={chooserTopMini}>Nina</div>
+          <div style={chooserTopTextClean}>
+            Nina hilft dir, deine Bewerbungsunterlagen zu erstellen, zu verbessern und auf den Job zuzuschneiden.
+          </div>
+          <div style={chooserCoreStage}>
+            <div style={chooserAmbientGlow} />
+            <div style={chooserCoreGlowLarge} />
+            <div style={chooserCoreGlowSoft} />
+            <div style={chooserRingOuter} />
+            <div style={chooserRingMid} />
+            <div style={chooserRingInner} />
+            <div style={chooserArcOuter} />
+            <div style={chooserArcInner} />
+            <div style={chooserCoreDotLarge} />
+          </div>
         </div>
         <div style={modeRow}>
           <button type="button" onClick={() => setHubMode("write")} onMouseEnter={() => setHoveredButton("idle-write")} onMouseLeave={() => setHoveredButton(null)} style={idleWriteHovered ? modeButtonHover : modeButtonBase}>
