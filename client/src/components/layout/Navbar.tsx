@@ -60,7 +60,7 @@ style={brandButton}
 
 <div style={centerZone}>
 <div style={centerNav}>
-{isLoggedIn && hasSeenDetails && (
+{isLoggedIn && (
 <button
 type="button"
 onClick={() => navigate("/job-detail")}
@@ -80,7 +80,7 @@ Nina Hub
 </button>
 )}
 
-{isLoggedIn && hasSeenApplication && (
+{isLoggedIn && (
 <button
 type="button"
 onClick={() => navigate("/application-hub")}
