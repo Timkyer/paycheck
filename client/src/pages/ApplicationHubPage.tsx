@@ -420,6 +420,28 @@ const visibleDoc =
       }
     : fallbackDoc;
 
+// Dynamic left sections created by Nina
+const [dynamicSections, setDynamicSections] = useState<{ id: string; title: string; eyebrow: string; content: string }[]>([]);
+
+// Classify user request
+function classifyRequest(text: string): string {
+  const lower = text.toLowerCase();
+  if (lower.includes("erstelle") || lower.includes("generiere") || lower.includes("create") || lower.includes("schreibe")) {
+    if (lower.includes("lebenslauf") || lower.includes("cv")) return "generate_cv";
+    if (lower.includes("anschreiben") || lower.includes("cover")) return "generate_cover";
+    if (lower.includes("interview")) return "generate_interview";
+    if (lower.includes("strategie") || lower.includes("strategy")) return "generate_strategy";
+    if (lower.includes("follow") || lower.includes("email")) return "create_section";
+    if (lower.includes("fragen") || lower.includes("questions")) return "create_section";
+    return "generate_new";
+  }
+  if (lower.includes("verbessere") || lower.includes("optimiere") || lower.includes("überarbeite") || lower.includes("rewrite") || lower.includes("improve") || lower.includes("stärker") || lower.includes("kürzer") || lower.includes("formeller")) return "improve_existing";
+  if (lower.includes("risik") || lower.includes("schwäch") || lower.includes("lücke") || lower.includes("gap") || lower.includes("missing")) return "explain_risks";
+  if (lower.includes("passt") || lower.includes("fit") || lower.includes("warum")) return "explain_fit";
+  if (lower.includes("gehalt") || lower.includes("salary")) return "create_section";
+  return "answer";
+}
+
 async function handleSendToNina(directText?: string) {
   const userText = (directText || coachInput).trim();
   if (!userText || isLoading) return;
@@ -427,22 +449,94 @@ async function handleSendToNina(directText?: string) {
   setAppMessages((prev) => [...prev, { role: "user", text: userText }]);
   setIsLoading(true);
 
+  const action = classifyRequest(userText);
+
   try {
-    const profileCtx = `Profil: ${(nina.profile.goal || []).join(", ")} | Stärken: ${(nina.profile.likes || []).join(", ")}`;
+    // Build rich context
+    const profileCtx = [
+      nina.profile.goal?.length ? `Richtung: ${nina.profile.goal.join(", ")}` : "",
+      nina.profile.likes?.length ? `Stärken: ${nina.profile.likes.join(", ")}` : "",
+      nina.profile.dislikes?.length ? `No-Gos: ${nina.profile.dislikes.join(", ")}` : "",
+      nina.profile.workStyle?.length ? `Arbeitsstil: ${nina.profile.workStyle.join(", ")}` : "",
+      nina.profile.background?.length ? `Hintergrund: ${nina.profile.background.join(", ")}` : "",
+    ].filter(Boolean).join("\n");
+
+    const prevMsgs = appMessages.slice(-6).map((m) => `${m.role === "user" ? "Nutzer" : "Nina"}: ${m.text}`).join("\n");
+
+    const currentDocContent = visibleDoc.content.slice(0, 500);
+
+    const systemInstruction = action === "improve_existing"
+      ? `Verbessere das aktuelle Dokument "${selectedDoc}" basierend auf der Anfrage. Gib den verbesserten Text zurück. Nicht nur beschreiben, sondern den neuen Text direkt liefern.`
+      : action.startsWith("generate_")
+      ? `Generiere den angeforderten Inhalt vollständig. Gib professionellen, strukturierten Text zurück.`
+      : action === "create_section"
+      ? `Erstelle den angeforderten neuen Abschnitt. Gib strukturierten Inhalt zurück.`
+      : action === "explain_risks"
+      ? `Analysiere Risiken und Lücken für diesen Job basierend auf dem Nutzerprofil. Sei ehrlich und konstruktiv.`
+      : action === "explain_fit"
+      ? `Erkläre warum dieser Job zum Nutzerprofil passt. Sei spezifisch und nutze die Profildaten.`
+      : `Antworte direkt und hilfreich im Kontext des Application Hub.`;
+
     const context = `
-Du bist im Application Hub. Antworte direkt und hilfreich.
+${systemInstruction}
 
-${profileCtx}
+NUTZERPROFIL:
+${profileCtx || "Noch nicht vollständig"}
 
-Aktiver Job: ${activeJob?.title || "kein Job"} bei ${activeJob?.company || ""}
-Aktuelles Dokument: ${selectedDoc}
+AKTIVER JOB: ${activeJob?.title || "kein Job"} bei ${activeJob?.company || "nicht gesetzt"}
+AKTUELLES DOKUMENT: ${selectedDoc}
+AKTUELLER INHALT (Auszug): ${currentDocContent}
 
-Frage: ${userText}
+BISHERIGES GESPRÄCH:
+${prevMsgs || "Noch keine Nachrichten"}
+
+AKTION: ${action}
+ANFRAGE: ${userText}
 `;
 
     const data = await sendChatMessage(context);
     const reply = data?.reply || "Nina konnte gerade nicht antworten.";
     setAppMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+
+    // Execute action based on classification
+    if (action === "improve_existing" && reply.length > 50) {
+      // Update the current document with Nina's improved version
+      setAiDocs((prev) => ({ ...prev, [selectedDoc]: reply }));
+    }
+
+    if (action === "generate_cv") {
+      const cv = await nina.generateServerCV();
+      setAiDocs((prev) => ({ ...prev, cv }));
+      setSelectedDoc("cv");
+    } else if (action === "generate_cover") {
+      const cl = await nina.generateServerCoverLetter();
+      setAiDocs((prev) => ({ ...prev, coverLetter: cl }));
+      setSelectedDoc("coverLetter");
+    } else if (action === "generate_interview") {
+      const ip = await nina.generateServerInterview();
+      setAiDocs((prev) => ({ ...prev, interviewPrep: ip }));
+      setSelectedDoc("interviewPrep");
+    } else if (action === "generate_strategy") {
+      const st = await nina.generateServerStrategy();
+      setAiDocs((prev) => ({ ...prev, strategy: st }));
+      setSelectedDoc("strategy");
+    }
+
+    if (action === "create_section" && reply.length > 30) {
+      // Create a new dynamic section on the left
+      const sectionId = `dynamic_${Date.now()}`;
+      const lower = userText.toLowerCase();
+      let title = "Neuer Abschnitt";
+      let eyebrow = "NINA";
+      if (lower.includes("interview")) { title = "Interview Vorbereitung"; eyebrow = "INTERVIEW"; }
+      else if (lower.includes("strategie") || lower.includes("strategy")) { title = "Bewerbungsstrategie"; eyebrow = "STRATEGIE"; }
+      else if (lower.includes("gehalt") || lower.includes("salary")) { title = "Gehaltsargumentation"; eyebrow = "GEHALT"; }
+      else if (lower.includes("follow") || lower.includes("email")) { title = "Follow-up Email"; eyebrow = "FOLLOW-UP"; }
+      else if (lower.includes("fragen") || lower.includes("questions")) { title = "Fragen an Recruiter"; eyebrow = "FRAGEN"; }
+      else if (lower.includes("risik") || lower.includes("gap")) { title = "Lücken & Risiken"; eyebrow = "ANALYSE"; }
+
+      setDynamicSections((prev) => [...prev, { id: sectionId, title, eyebrow, content: reply }]);
+    }
 
     if (data?.application) {
       setAiDocs(data.application);
@@ -673,6 +767,15 @@ Premium freischalten
 <div style={premiumActiveBadge}>Premium aktiv</div>
 )}
 </div>
+
+{/* Dynamic sections created by Nina */}
+{dynamicSections.map((section) => (
+  <div key={section.id} style={{ ...panel, ...appVis(7, true), marginTop: "14px" }}>
+    <div style={panelEyebrow}>{section.eyebrow}</div>
+    <div style={panelTitle}>{section.title}</div>
+    <pre style={{ margin: 0, whiteSpace: "pre-wrap", fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', sans-serif", fontSize: "13px", lineHeight: 1.7, color: "rgba(255,255,255,0.8)" }}>{section.content}</pre>
+  </div>
+))}
 </div>
 </aside>
 
