@@ -23,3 +23,44 @@ body,
 body {
   min-height: 100vh;
 }
+
+/* Compose wave icon — idle subtle breathing */
+@keyframes waveIdle1 { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.72); } }
+@keyframes waveIdle2 { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.62); } }
+@keyframes waveIdle3 { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.78); } }
+
+/* Compose wave icon — active listening bounce */
+@keyframes waveBar1 { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1.25); } }
+@keyframes waveBar2 { 0%, 100% { transform: scaleY(0.55); } 50% { transform: scaleY(1.35); } }
+@keyframes waveBar3 { 0%, 100% { transform: scaleY(0.50); } 50% { transform: scaleY(1.15); } }
+
+/* Compose — gentle fade-in for voice-mode X button */
+@keyframes composeFadeIn { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
+
+/* Premium custom scrollbar — dark-blue tone, subtle, integrated */
+.nina-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(90,120,200,0.28) transparent;
+}
+.nina-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.nina-scroll::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 8px;
+}
+.nina-scroll::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(90,120,200,0.30), rgba(60,90,180,0.22));
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  transition: background 0.3s ease;
+}
+.nina-scroll::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(121,154,255,0.45), rgba(75,109,241,0.32));
+  background-clip: padding-box;
+}
+.nina-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}

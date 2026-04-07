@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import Navbar from "../components/layout/Navbar";
 import { useAuth } from "../context/AuthContext";
+import { useNina } from "../context/NinaContext";
 
 type ExperienceItem = {
 id: string;
@@ -19,6 +20,7 @@ period: string;
 
 export default function ProfilePage() {
 const { user, updateProfile } = useAuth();
+const nina = useNina();
 
 const [profileImage, setProfileImage] = useState<string | null>(
 localStorage.getItem("nina_profile_image") || null
@@ -521,10 +523,41 @@ Nina erkennt aktuell deine stärkste Richtung in Richtung{" "}
 </div>
 </SectionCard>
 
-<SectionCard title="Nina Empfehlung" description="Was du als Nächstes verbessern kannst.">
+<SectionCard title="Nina Empfehlung" description="Was du als N\u00E4chstes verbessern kannst.">
 <div style={recommendationBox}>
-Ergänze deine Berufserfahrung konkreter, benenne deine stärksten Skills klarer und definiere deine Zielrolle so präzise wie möglich.
+Erg\u00E4nze deine Berufserfahrung konkreter, benenne deine st\u00E4rksten Skills klarer und definiere deine Zielrolle so pr\u00E4zise wie m\u00F6glich.
 </div>
+</SectionCard>
+
+<SectionCard title="Meine Dokumente" description="Deine gespeicherten Bewerbungs-Dokumente.">
+  {nina.savedDocuments.length === 0 ? (
+    <div style={{ fontSize: "13px", color: "rgba(255,255,255,0.38)", lineHeight: 1.6 }}>
+      Noch keine Dokumente gespeichert. Erstelle oder lade einen Lebenslauf im Application Hub hoch.
+    </div>
+  ) : (
+    <div style={{ display: "grid", gap: "6px", maxHeight: "320px", overflowY: "auto" }}>
+      {nina.savedDocuments.slice(0, 20).map((doc) => (
+        <div key={doc.id} style={{
+          padding: "10px 12px",
+          borderRadius: "12px",
+          border: "1px solid rgba(255,255,255,0.06)",
+          background: "rgba(255,255,255,0.02)",
+        }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ fontSize: "12px", fontWeight: 600, color: "rgba(240,245,255,0.82)" }}>{doc.type}</div>
+            <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.30)" }}>
+              {new Date(doc.createdAt).toLocaleDateString("de-DE", { day: "2-digit", month: "short" })}
+            </div>
+          </div>
+          {doc.jobTitle && (
+            <div style={{ fontSize: "11px", color: "rgba(140,170,240,0.60)", marginTop: "3px" }}>
+              {doc.jobTitle}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  )}
 </SectionCard>
 </aside>
 </div>

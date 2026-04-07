@@ -21,6 +21,8 @@ import NovaHubPage from "./pages/NovaHubPage";
 import ChatPage from "./pages/ChatPage";
 import ApplicationHubPage from "./pages/ApplicationHubPage";
 import JobDetailPage from "./pages/JobDetailPage";
+import HelpPage from "./pages/HelpPage";
+import PrivacyPage from "./pages/PrivacyPage";
 // Voice/speaking mode lives inside NinaHub (focusMode state)
 
 export default function App() {
@@ -42,6 +44,10 @@ export default function App() {
           {/* Voice/speaking mode is focusMode inside NinaHub */}
           <Route path="/application-hub" element={<ApplicationHubPage />} />
           <Route path="/job-detail" element={<JobDetailPage />} />
+
+          {/* Info pages */}
+          <Route path="/help" element={<HelpPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
 
           {/* Helper Redirects */}
           <Route path="/app" element={<Navigate to="/chat" replace />} />

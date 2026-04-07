@@ -1045,7 +1045,18 @@ const selectedDoc =
 applicationDocs.find((doc) => doc.id === selectedDocId) || applicationDocs[0];
 
 useEffect(() => {
-endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  // Scroll only the messages container — not the whole page.
+  const sentinel = endRef.current;
+  if (!sentinel) return;
+  let parent: HTMLElement | null = sentinel.parentElement;
+  while (parent) {
+    const style = getComputedStyle(parent);
+    if (/(auto|scroll)/.test(style.overflowY)) break;
+    parent = parent.parentElement;
+  }
+  if (parent) {
+    parent.scrollTo({ top: parent.scrollHeight, behavior: "smooth" });
+  }
 }, [messages, typing]);
 
 useEffect(() => {
@@ -1466,18 +1477,11 @@ Profil öffnen
       Bewerbungsmodule vollständig.
     </div>
 
-    <button
-      type="button"
-      style={premiumInlineButton}
-      onClick={() => navigate("/premium")}
-    >
-      Premium ansehen
-    </button>
   </div>
 )}
 
 
-<div style={messagesScroller}>
+<div className="nina-scroll" style={messagesScroller}>
 <div style={messagesColumn}>
 {messages.map((message, index) => (
 <div key={message.id}>
@@ -1666,6 +1670,21 @@ type="button"
 style={jobGhostButton}
 onClick={() => {
 if (!visibleJob) return;
+// Persist clicked job so the Hub panel can show real history
+try {
+  const existing = JSON.parse(localStorage.getItem("nina_clicked_jobs") || "[]");
+  const key = `${visibleJob.title}@${visibleJob.company}`;
+  if (!existing.some((j: any) => `${j.title}@${j.company}` === key)) {
+    existing.unshift({
+      title: visibleJob.title,
+      company: visibleJob.company,
+      location: visibleJob.location || visibleJob.meta?.split("\u00B7")[0]?.trim() || "",
+      match: visibleJob.match || "",
+      clickedAt: new Date().toISOString(),
+    });
+    localStorage.setItem("nina_clicked_jobs", JSON.stringify(existing.slice(0, 20)));
+  }
+} catch { /* silent */ }
 navigate("/job-detail", {
 state: {
 job: visibleJob,
@@ -2582,6 +2601,7 @@ background:
 boxShadow:
 "0 20px 80px rgba(0,0,0,0.30), inset 0 1px 0 rgba(255,255,255,0.04)",
 minHeight: "840px",
+maxHeight: "calc(100vh - 120px)",
 display: "flex",
 flexDirection: "column",
 position: "relative",
@@ -2702,8 +2722,10 @@ fontWeight: 700,
 
 const messagesScroller: React.CSSProperties = {
 flex: 1,
-minHeight: "400px",
+minHeight: 0,
 overflowY: "auto",
+overscrollBehavior: "contain",
+scrollBehavior: "smooth",
 paddingRight: "6px",
 paddingTop: "4px",
 };

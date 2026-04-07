@@ -1,11 +1,33 @@
-import { useEffect } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 
 export default function Navbar() {
 const navigate = useNavigate();
 const location = useLocation();
-const { user } = useAuth();
+const { user, logout } = useAuth();
+
+// Profile dropdown state
+const [profileOpen, setProfileOpen] = useState(false);
+const dropdownRef = useRef<HTMLDivElement>(null);
+
+const closeDropdown = useCallback(() => setProfileOpen(false), []);
+
+useEffect(() => {
+  if (!profileOpen) return;
+  function handleClick(e: MouseEvent) {
+    if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) closeDropdown();
+  }
+  function handleKey(e: KeyboardEvent) {
+    if (e.key === "Escape") closeDropdown();
+  }
+  document.addEventListener("mousedown", handleClick);
+  document.addEventListener("keydown", handleKey);
+  return () => {
+    document.removeEventListener("mousedown", handleClick);
+    document.removeEventListener("keydown", handleKey);
+  };
+}, [profileOpen, closeDropdown]);
 
 const pathname = location.pathname;
 const isLoggedIn = !!user;
@@ -107,13 +129,59 @@ Premium
 </button>
 )}
 
-<button
-type="button"
-onClick={() => navigate("/profile")}
-style={softTopButton}
->
-Profil
-</button>
+<div ref={dropdownRef} style={{ position: "relative" }}>
+  <button
+    type="button"
+    onClick={() => setProfileOpen((p) => !p)}
+    style={softTopButton}
+  >
+    Profil
+  </button>
+
+  {profileOpen && (
+    <div style={dropdownMenu}>
+      {/* User identity — full name first, email below */}
+      <div style={dropdownIdentity}>
+        <div style={dropdownName}>
+          {user?.firstName && user?.lastName
+            ? `${user.firstName} ${user.lastName}`
+            : user?.firstName || user?.email || "Mein Konto"}
+        </div>
+        {user?.email && (
+          <div style={dropdownEmail}>{user.email}</div>
+        )}
+      </div>
+      <div style={dropdownDivider} />
+      {([
+        { label: "Profil", path: "/profile" },
+        { label: "Kontoeinstellungen", path: "/settings" },
+        { label: "Hilfe", path: "/help" },
+        { label: "Datenschutzzentrum", path: "/privacy" },
+      ]).map((item) => (
+        <button
+          key={item.label}
+          type="button"
+          style={dropdownItem}
+          onClick={() => { closeDropdown(); navigate(item.path); }}
+          onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "rgba(255,255,255,0.05)"; }}
+          onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = "none"; }}
+        >
+          {item.label}
+        </button>
+      ))}
+      <div style={dropdownDivider} />
+      <button
+        type="button"
+        style={{ ...dropdownItem, color: "rgba(255,140,130,0.80)" }}
+        onClick={() => { closeDropdown(); logout(); navigate("/login"); }}
+        onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "rgba(255,255,255,0.05)"; }}
+        onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = "none"; }}
+      >
+        Abmelden
+      </button>
+    </div>
+  )}
+</div>
 </div>
 </div>
 </header>
@@ -324,4 +392,59 @@ boxShadow:
 backdropFilter: "blur(10px)",
 WebkitBackdropFilter: "blur(10px)",
 transition: "all 0.24s ease",
+};
+
+const dropdownMenu: React.CSSProperties = {
+  position: "absolute",
+  top: "calc(100% + 10px)",
+  right: 0,
+  minWidth: "270px",
+  borderRadius: "18px",
+  border: "1px solid rgba(255,255,255,0.08)",
+  background: "linear-gradient(180deg, rgba(14,20,38,0.97), rgba(8,12,22,0.98))",
+  boxShadow: "0 24px 70px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.04)",
+  backdropFilter: "blur(20px)",
+  WebkitBackdropFilter: "blur(20px)",
+  padding: "8px 0",
+  zIndex: 100,
+};
+
+const dropdownIdentity: React.CSSProperties = {
+  padding: "14px 20px 12px",
+};
+
+const dropdownName: React.CSSProperties = {
+  fontSize: "15px",
+  fontWeight: 700,
+  color: "rgba(240,245,255,0.94)",
+  letterSpacing: "-0.02em",
+  marginBottom: "3px",
+};
+
+const dropdownEmail: React.CSSProperties = {
+  fontSize: "12px",
+  fontWeight: 500,
+  color: "rgba(255,255,255,0.38)",
+  letterSpacing: "0.01em",
+};
+
+const dropdownItem: React.CSSProperties = {
+  display: "block",
+  width: "100%",
+  padding: "11px 20px",
+  border: "none",
+  background: "none",
+  color: "rgba(240,245,255,0.80)",
+  cursor: "pointer",
+  fontSize: "13.5px",
+  fontWeight: 600,
+  textAlign: "left",
+  borderRadius: 0,
+  transition: "background 0.15s ease",
+};
+
+const dropdownDivider: React.CSSProperties = {
+  height: "1px",
+  background: "rgba(255,255,255,0.06)",
+  margin: "4px 12px",
 };

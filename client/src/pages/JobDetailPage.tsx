@@ -44,7 +44,7 @@ type AIJobDetail = {
   suggestedPrompts?: string[];
 };
 
-type EntryMode = "write" | "voice";
+type EntryMode = "idle" | "write" | "voice";
 type BoxKey = "fit" | "risks" | "pro" | "contra";
 type BoxState = Record<BoxKey, boolean>;
 
@@ -146,9 +146,9 @@ risks: [
 // Connect to global Nina context
 const nina = useNina();
 
-// Set active job in Nina context on mount
+// Set active job in Nina context on mount + load structured analysis
 useEffect(() => {
-  nina.setActiveJob({
+  const domainJob = {
     id: job.id,
     title: job.title,
     company: job.company,
@@ -159,8 +159,15 @@ useEffect(() => {
     why: job.why,
     strengths: job.strengths,
     risks: job.risks,
-  });
-  return () => { nina.setActiveJob(null); };
+  };
+  nina.setActiveJob(domainJob);
+  // Fire-and-forget: loads structured JobAnalysis from /api/jobs/analyze
+  // into NinaContext.currentAnalysis so any surface can read it.
+  nina.loadJobAnalysis(domainJob).catch(() => {});
+  return () => {
+    nina.setActiveJob(null);
+    nina.clearAnalysis();
+  };
 }, [job.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
 // Get Decision Engine scores for this job
@@ -207,12 +214,13 @@ location.state?.returnTarget === "nova-start"
 ? "nova-start"
 : "chat-page";
 
-const [activeMode, setActiveMode] = useState<EntryMode>(entryMode);
+const [activeMode, setActiveMode] = useState<EntryMode>("idle");
 const [coachInput, setCoachInput] = useState("");
 const [hasSentFirstMessage, setHasSentFirstMessage] = useState(false);
 const [hoveredButton, setHoveredButton] = useState<string | null>(null);
 const [novaTopic, setNovaTopic] = useState<"fit" | "risk" | "apply" | "interview" | "default">("default");
 const [novaPanels, setNovaPanels] = useState<NovaPanel[]>([]);
+const [novaResponses, setNovaResponses] = useState<Array<{ role: "user" | "assistant"; text: string }>>([]);
 const newestPanelRef = useRef<HTMLDivElement | null>(null);
 const [isNovaLoading, setIsNovaLoading] = useState(false);
 const [currentNovaQuestion, setCurrentNovaQuestion] = useState("");
@@ -466,6 +474,8 @@ async function runNovaPrompt(prompt: string) {
 
   setNovaPanels((prev) => [loadingPanel, ...prev]);
   setIsNovaLoading(true);
+  setNovaResponses((prev) => [...prev, { role: "user", text }]);
+  setCoachInput("");
 
   try {
     const profileContext = `
@@ -533,32 +543,25 @@ Antworte so, dass die Antwort direkt als inhaltliches Detail-Panel auf einer Job
         ? "Fit Analyse"
         : "Nina Antwort";
 
+    const reply = data.reply || "Nina konnte gerade keine präzise Antwort generieren.";
     setNovaPanels((prev) =>
       prev.map((panel) =>
         panel.id === panelId
-          ? {
-              ...panel,
-              title: panelTitle,
-              content:
-                data.reply ||
-                "Nina konnte gerade keine präzise Antwort generieren.",
-            }
+          ? { ...panel, title: panelTitle, content: reply }
           : panel
       )
     );
+    setNovaResponses((prev) => [...prev, { role: "assistant", text: reply }]);
   } catch {
+    const errReply = "Gerade gab es ein Problem. Versuch die Frage bitte noch einmal.";
     setNovaPanels((prev) =>
       prev.map((panel) =>
         panel.id === panelId
-          ? {
-              ...panel,
-              title: "Nina Antwort",
-              content:
-                "Gerade gab es ein Problem bei der Anfrage. Versuch die Frage bitte noch einmal – am besten etwas konkreter formuliert.",
-            }
+          ? { ...panel, title: "Nina Antwort", content: errReply }
           : panel
       )
     );
+    setNovaResponses((prev) => [...prev, { role: "assistant", text: errReply }]);
   } finally {
     setIsNovaLoading(false);
   }
@@ -842,7 +845,51 @@ onClick={() => closeNovaPanel(panel.id)}
 </div>
 
 <aside style={rightColumn}>
-  <div style={panelRight}>
+  <div
+    className={activeMode === "write" ? "nina-scroll" : undefined}
+    style={{
+      ...panelRight,
+      ...(activeMode === "write"
+        ? {
+            position: "sticky" as const,
+            top: "24px",
+            maxHeight: "calc(100vh - 48px)",
+            overflowY: "auto" as const,
+            overscrollBehavior: "contain" as const,
+          }
+        : null),
+    }}
+  >
+    {/* IDLE: Initial state — 1:1 match with Application Hub chooser */}
+    {activeMode === "idle" && (
+      <div style={idleChooserWrap}>
+        <div style={idleTitle}>Nina</div>
+        <div style={idleDescription}>
+          Nina hilft dir, deine Bewerbungsunterlagen zu erstellen, zu verbessern und auf den Job zuzuschneiden.
+        </div>
+        <div style={idleCoreStage}>
+          <div style={idleAmbientGlow} />
+          <div style={idleCoreGlowLarge} />
+          <div style={idleCoreGlowSoft} />
+          <div style={idleRingOuter} />
+          <div style={idleRingMid} />
+          <div style={idleRingInner} />
+          <div style={idleArcOuter} />
+          <div style={idleArcInner} />
+          <div style={idleCoreDot} />
+        </div>
+        <div style={idleModeRow}>
+          <button type="button" onClick={() => setActiveMode("write")} onMouseEnter={() => setHoveredButton("idle-write")} onMouseLeave={() => setHoveredButton(null)} style={hoveredButton === "idle-write" ? detailModeButtonHover : detailModeButtonBase}>
+            Schreiben
+          </button>
+          <button type="button" onClick={() => setActiveMode("voice")} onMouseEnter={() => setHoveredButton("idle-voice")} onMouseLeave={() => setHoveredButton(null)} style={hoveredButton === "idle-voice" ? detailModeButtonHover : detailModeButtonBase}>
+            <MiniWaveIcon />
+            <span>Sprechen</span>
+          </button>
+        </div>
+      </div>
+    )}
+
     {activeMode === "write" && (
       <div style={rightWriteShell}>
         <div style={rightTopBlock}>
@@ -860,52 +907,97 @@ onClick={() => closeNovaPanel(panel.id)}
               <div style={panelEyebrow}>WRITE MODE</div>
               <div style={panelTitle}>Mit Nina schreiben</div>
               <div style={writeShortText}>
-                Nina hilft dir, diesen Job schneller einzuordnen und zeigt dir
-                bei Fragen direkt neue Antworten in der Mitte.
+                Nina hilft dir, diesen Job schneller einzuordnen und zeigt dir bei Fragen direkt neue Antworten.
               </div>
             </div>
           </div>
 
-          <div style={novaSuggestionsWrapTop}>
-            <div style={novaSuggestionsTitle}>Starte direkt mit:</div>
-
-            <div style={novaSuggestionsGrid}>
-             {suggestedPrompts.map((prompt) => (
-  <button
-    key={prompt}
-    type="button"
-    style={novaSuggestionButton}
-    onClick={() => runNovaPrompt(prompt)}
-    disabled={isNovaLoading}
-  >
-    {prompt}
-  </button>
-))}
+          {/* Suggested prompts */}
+          {novaResponses.length === 0 && (
+            <div style={{ marginTop: "12px" }}>
+              <div style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "0.08em", color: "rgba(255,255,255,0.32)", marginBottom: "8px" }}>STARTE DIREKT MIT</div>
+              <div style={{ display: "grid", gap: "6px" }}>
+                {suggestedPrompts.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    style={novaSuggestionButton}
+                    onClick={() => runNovaPrompt(prompt)}
+                    disabled={isNovaLoading}
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* Chat messages — same style as Application Hub */}
+          {novaResponses.length > 0 && (
+            <div
+              className="nina-scroll"
+              style={{
+                display: "grid",
+                gap: "10px",
+                marginTop: "14px",
+                padding: "4px 6px 4px 2px",
+                maxHeight: "440px",
+                overflowY: "auto",
+                overscrollBehavior: "contain",
+                scrollBehavior: "smooth",
+              }}
+            >
+              {novaResponses.map((msg, i) => (
+                <div key={i} style={{
+                  padding: "11px 15px",
+                  borderRadius: msg.role === "user" ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
+                  fontSize: "13.5px", lineHeight: 1.65, whiteSpace: "pre-wrap" as const,
+                  justifySelf: msg.role === "user" ? "end" : "start",
+                  maxWidth: "90%",
+                  ...(msg.role === "user"
+                    ? {
+                        background: "rgba(121,154,255,0.10)",
+                        border: "1px solid rgba(121,154,255,0.14)",
+                        color: "rgba(240,248,255,0.92)",
+                      }
+                    : {
+                        background: "rgba(255,255,255,0.025)",
+                        border: "1px solid rgba(255,255,255,0.05)",
+                        color: "rgba(240,245,255,0.88)",
+                      }),
+                }}>
+                  <div style={{ fontSize: "9px", fontWeight: 700, letterSpacing: "0.10em", color: msg.role === "user" ? "rgba(160,190,255,0.50)" : "rgba(140,170,240,0.50)", marginBottom: "4px" }}>
+                    {msg.role === "user" ? "DU" : "NINA"}
+                  </div>
+                  {msg.text}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
-        <div style={jobDetailInputWrap}>
+        {/* Input area — matches Application Hub style */}
+        <div style={coachInputWrap}>
           <textarea
             value={coachInput}
             onChange={(e) => {
               setCoachInput(e.target.value);
-  
+              e.target.style.height = "auto";
+              e.target.style.height = `${e.target.scrollHeight}px`;
             }}
-            placeholder={dynamicPlaceholder}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleNovaSend(); } }}
+            placeholder="Was willst du wissen?"
             rows={1}
             style={coachTextarea}
           />
-
           <button
-  type="button"
-  style={primaryButtonWide}
-  onClick={handleNovaSend}
-  disabled={isNovaLoading}
->
-  {isNovaLoading ? "Nina analysiert ..." : "An Nina senden"}
-</button>
-
+            type="button"
+            style={primaryButtonWide}
+            onClick={() => handleNovaSend()}
+            disabled={isNovaLoading}
+          >
+            {isNovaLoading ? "Nina analysiert ..." : "An Nina senden"}
+          </button>
           <button
             type="button"
             onClick={() => setActiveMode("voice")}
@@ -914,18 +1006,18 @@ onClick={() => closeNovaPanel(panel.id)}
             style={getActionButtonStyle("write-voice")}
           >
             <MiniWaveIcon />
-            <span style={{ fontSize: "15.5px" }}>Mit Nina sprechen</span>
+            <span>Mit Nina sprechen</span>
           </button>
         </div>
       </div>
     )}
 
     {activeMode === "voice" && (
-      <div style={voiceOnlyWrap}>
+      <div style={{ ...voiceOnlyWrap, minHeight: "auto", paddingTop: "16px", paddingBottom: "24px", gap: "0px" }}>
         <div style={voiceTopLabel}>VOICE MODE</div>
-        <div style={voiceCoreTitle}>Nina Core</div>
+        <div style={{ ...voiceCoreTitle, marginBottom: "8px" }}>Nina Core</div>
 
-        <div style={voiceCoreStage}>
+        <div style={{ ...voiceCoreStage, height: "260px" }}>
           <div style={coreSideGlow} />
           <div style={coreAura} />
           <div style={coreGlowSoft} />
@@ -938,21 +1030,21 @@ onClick={() => closeNovaPanel(panel.id)}
           <div style={coreDot} />
         </div>
 
-        <div style={voiceInfoText}>
-          Sprich mit Nina, wenn du zu diesem Job weitere Fragen,
-          Unsicherheiten oder Bedenken hast. Neue Inhalte werden dann
-          direkt in der Mitte dieser Seite sichtbar gemacht.
+        <div style={{ fontSize: "13px", lineHeight: 1.6, color: "rgba(255,255,255,0.48)", textAlign: "center", maxWidth: "260px", margin: "0 auto", padding: "0 8px" }}>
+          Sag Nina, was du zu diesem Job wissen willst oder wo du unsicher bist. Je klarer deine Frage, desto besser kann sie dich unterst{"ü"}tzen.
         </div>
 
-        <button
-          type="button"
-          onClick={() => setActiveMode("write")}
-          onMouseEnter={() => setHoveredButton("voice-back")}
-          onMouseLeave={() => setHoveredButton(null)}
-          style={getActionButtonStyle("voice-back")}
-        >
-          Zurück zum Schreiben
-        </button>
+        <div style={{ marginTop: "18px", width: "100%" }}>
+          <button
+            type="button"
+            onClick={() => setActiveMode("write")}
+            onMouseEnter={() => setHoveredButton("voice-back")}
+            onMouseLeave={() => setHoveredButton(null)}
+            style={getActionButtonStyle("voice-back")}
+          >
+            Zur{"ü"}ck zum Schreiben
+          </button>
+        </div>
       </div>
     )}
   </div>
@@ -1052,9 +1144,8 @@ const novaSuggestionsWrapTop: React.CSSProperties = {
   marginBottom: "0px",
 };
 const rightWriteShell: React.CSSProperties = {
-  minHeight: "796px",
   display: "grid",
-  gridTemplateRows: "auto 1fr",
+  gridTemplateRows: "auto auto",
 };
 
 const rightTopBlock: React.CSSProperties = {
@@ -1409,9 +1500,8 @@ boxShadow:
 };
 
 const panelRight: React.CSSProperties = {
-borderRadius: "30px",
-padding: "22px",
-minHeight: "840px",
+borderRadius: "28px",
+padding: "24px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
 "linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.02))",
@@ -1903,62 +1993,62 @@ gap: "2px",
 
 const coachInputWrap: React.CSSProperties = {
   display: "grid",
-  gap: "10px",
-  marginTop: "110px",
+  gap: "8px",
+  marginTop: "auto",
+  paddingTop: "14px",
 };
 
 const coachTextarea: React.CSSProperties = {
 width: "100%",
 resize: "none",
-minHeight: "40px",
-height: "60px",
-borderRadius: "16px",
+minHeight: "38px",
+height: "38px",
+borderRadius: "12px",
 border: "1px solid rgba(255,255,255,0.08)",
 background:
 "linear-gradient(180deg, rgba(12,18,35,0.40), rgba(255,255,255,0.025))",
 color: "white",
-padding: "8px 16px",
+padding: "9px 14px",
 fontFamily:
 "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', sans-serif",
-fontSize: "15.5px",
+fontSize: "13px",
 fontWeight: 600,
-lineHeight: 1.55,
-letterSpacing: "-0.02em",
+lineHeight: 1.5,
+letterSpacing: "-0.01em",
 outline: "none",
 overflow: "hidden",
 };
 
 const primaryButtonWide: React.CSSProperties = {
 border: "none",
-borderRadius: "18px",
-padding: "16px 18px",
+borderRadius: "12px",
+padding: "10px 14px",
 background:
 "linear-gradient(135deg, rgba(140,170,255,1), rgba(80,120,255,0.9))",
 color: "white",
 cursor: "pointer",
-fontSize: "15.5px",
+fontSize: "13px",
 fontWeight: 700,
 width: "100%",
-letterSpacing: "-0.02em",
-boxShadow: "0 8px 28px rgba(90,130,255,0.28)",
+letterSpacing: "-0.01em",
+boxShadow: "0 6px 20px rgba(90,130,255,0.22)",
 };
 
 const actionButtonBase: React.CSSProperties = {
 border: "1px solid rgba(255,255,255,0.08)",
-borderRadius: "16px",
-padding: "14px 18px",
+borderRadius: "12px",
+padding: "10px 14px",
 background:
 "linear-gradient(180deg, rgba(52,58,74,0.9), rgba(34,38,50,0.92))",
 color: "rgba(232,238,248,0.88)",
 cursor: "pointer",
-fontSize: "15px",
+fontSize: "13px",
 fontWeight: 700,
 width: "100%",
 display: "flex",
 alignItems: "center",
-justifyContent: "flex-start",
+justifyContent: "center",
 gap: "10px",
-paddingLeft: "55px",
 position: "relative",
 zIndex: 20,
 boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
@@ -1972,6 +2062,118 @@ background:
 color: "rgba(244,248,255,0.98)",
 boxShadow:
 "inset 0 1px 0 rgba(255,255,255,0.05), 0 10px 24px rgba(34,52,110,0.18)",
+};
+
+// Idle panel styles — 1:1 copy from Application Hub chooser
+const idleChooserWrap: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "space-between",
+  textAlign: "center",
+  paddingTop: "24px",
+  paddingBottom: "16px",
+  flex: 1,
+};
+const idleTitle: React.CSSProperties = {
+  color: "rgba(242,246,255,0.98)",
+  fontSize: "30px",
+  fontWeight: 700,
+  letterSpacing: "-0.05em",
+  marginBottom: "10px",
+};
+const idleDescription: React.CSSProperties = {
+  color: "rgba(255,255,255,0.66)",
+  fontSize: "14px",
+  lineHeight: 1.75,
+  maxWidth: "300px",
+  marginBottom: "22px",
+};
+const idleCoreStage: React.CSSProperties = {
+  position: "relative",
+  width: "100%",
+  height: "360px",
+  display: "grid",
+  placeItems: "center",
+  overflow: "visible",
+  marginBottom: "18px",
+};
+const idleAmbientGlow: React.CSSProperties = {
+  position: "absolute", width: "620px", height: "420px", left: "50%", top: "52%",
+  transform: "translate(-50%, -50%)", borderRadius: "50%",
+  background: "radial-gradient(circle, rgba(86,132,255,0.18), rgba(86,132,255,0.06) 42%, transparent 72%)",
+  filter: "blur(52px)", pointerEvents: "none",
+};
+const idleCoreGlowLarge: React.CSSProperties = {
+  position: "absolute", width: "300px", height: "300px", borderRadius: "50%",
+  background: "radial-gradient(circle, rgba(126,176,255,0.16), transparent 72%)",
+  filter: "blur(18px)", pointerEvents: "none",
+};
+const idleCoreGlowSoft: React.CSSProperties = {
+  position: "absolute", width: "200px", height: "200px", borderRadius: "50%",
+  background: "radial-gradient(circle, rgba(255,255,255,0.14), transparent 72%)",
+  filter: "blur(8px)", pointerEvents: "none",
+};
+const idleRingOuter: React.CSSProperties = {
+  position: "absolute", width: "220px", height: "220px", borderRadius: "50%",
+  border: "1px solid rgba(170,204,255,0.16)", pointerEvents: "none",
+};
+const idleRingMid: React.CSSProperties = {
+  position: "absolute", width: "156px", height: "156px", borderRadius: "50%",
+  border: "1px solid rgba(170,204,255,0.13)", pointerEvents: "none",
+};
+const idleRingInner: React.CSSProperties = {
+  position: "absolute", width: "102px", height: "102px", borderRadius: "50%",
+  border: "1px solid rgba(170,204,255,0.10)", pointerEvents: "none",
+};
+const idleArcOuter: React.CSSProperties = {
+  position: "absolute", width: "246px", height: "246px", borderRadius: "50%",
+  borderTop: "1px solid rgba(144,184,255,0.16)", borderLeft: "1px solid rgba(144,184,255,0.05)",
+  borderRight: "1px solid transparent", borderBottom: "1px solid transparent",
+  transform: "rotate(18deg)", animation: "orbitSpin 14s linear infinite", pointerEvents: "none",
+};
+const idleArcInner: React.CSSProperties = {
+  position: "absolute", width: "178px", height: "178px", borderRadius: "50%",
+  borderRight: "1px solid rgba(178,216,255,0.14)", borderBottom: "1px solid rgba(178,216,255,0.05)",
+  borderTop: "1px solid transparent", borderLeft: "1px solid transparent",
+  transform: "rotate(-26deg)", animation: "orbitSpinReverse 10s linear infinite", pointerEvents: "none",
+};
+const idleCoreDot: React.CSSProperties = {
+  width: "42px", height: "42px", borderRadius: "50%",
+  background: "radial-gradient(circle at 30% 30%, #ffffff, #dbe9ff 34%, #9cc1ff 66%, #4c75ff 100%)",
+  boxShadow: "0 0 44px rgba(111,156,255,0.62), 0 0 120px rgba(111,156,255,0.18)",
+  animation: "coreFloat 5s ease-in-out infinite", zIndex: 5, pointerEvents: "none",
+};
+const idleModeRow: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "1fr 1fr",
+  gap: "10px",
+  width: "100%",
+  marginTop: "auto",
+};
+
+// Mode chooser buttons — matches Application Hub modeButtonBase/Hover
+const detailModeButtonBase: React.CSSProperties = {
+  border: "1px solid rgba(255,255,255,0.08)",
+  borderRadius: "16px",
+  padding: "13px 14px",
+  background: "linear-gradient(180deg, rgba(52,58,74,0.9), rgba(34,38,50,0.92))",
+  color: "rgba(232,238,248,0.88)",
+  cursor: "pointer",
+  fontSize: "13px",
+  fontWeight: 700,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "10px",
+  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+};
+const detailModeButtonHover: React.CSSProperties = {
+  ...detailModeButtonBase,
+  border: "1px solid rgba(116,146,255,0.22)",
+  background: "linear-gradient(180deg, rgba(58,78,132,0.92), rgba(40,54,96,0.92))",
+  color: "rgba(244,248,255,0.98)",
+  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05), 0 10px 24px rgba(34,52,110,0.18)",
 };
 
 const voiceOnlyWrap: React.CSSProperties = {

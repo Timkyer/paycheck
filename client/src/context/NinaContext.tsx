@@ -1,5 +1,15 @@
 import { createContext, useContext, useState, ReactNode, useCallback } from "react";
-import { generateDocument, previewEmail, sendEmail, downloadPDF } from "../api/api";
+import {
+  generateDocument,
+  rewriteEmail,
+  previewEmail,
+  sendEmail,
+  downloadPDF,
+  analyzeJob,
+  createApplicationApi,
+  generateApplicationDocument,
+} from "../api/api";
+import type { JobAnalysis as DomainJobAnalysis } from "../domain/types";
 
 // ============================================================
 // TYPES
@@ -100,6 +110,30 @@ type NinaState = {
 
   // PDF
   downloadDraftPDF: (type: keyof ApplicationDraft) => Promise<void>;
+
+  // Structured job analysis (Steps 2+4 integration)
+  currentAnalysis: DomainJobAnalysis | null;
+  loadJobAnalysis: (job: Job) => Promise<DomainJobAnalysis | null>;
+  clearAnalysis: () => void;
+
+  // Persistent application lifecycle (Steps 5+6 integration)
+  currentApplicationId: string | null;
+  ensureApplication: (userId?: string) => Promise<string | null>;
+  generateServerDocumentForApplication: (
+    type: "cv" | "cover_letter" | "interview_prep" | "strategy",
+    userId?: string
+  ) => Promise<string | null>;
+
+  // Base documents + job adaptation
+  baseDocuments: ApplicationDraft;
+  setBaseDocument: (field: keyof ApplicationDraft, content: string) => void;
+  generateJobAdaptedBundle: (job: Job) => Promise<{
+    cv: string;
+    coverLetter: string;
+    interviewPrep: string;
+    strategy: string;
+  } | null>;
+  savedDocuments: Array<{ id: string; type: string; jobTitle?: string; content: string; createdAt: string }>;
 };
 
 const NinaContext = createContext<NinaState | undefined>(undefined);
@@ -110,6 +144,8 @@ const NinaContext = createContext<NinaState | undefined>(undefined);
 
 const PROFILE_KEY = "nina_user_profile";
 const DRAFTS_KEY = "nina_drafts";
+const BASE_DOCS_KEY = "nina_base_documents";
+const SAVED_DOCS_KEY = "nina_saved_documents";
 
 function loadProfile(): UserProfile {
   try { const r = localStorage.getItem(PROFILE_KEY); return r ? JSON.parse(r) : {}; }
@@ -127,6 +163,29 @@ function loadDrafts(): ApplicationDraft {
 
 function saveDrafts(d: ApplicationDraft) {
   localStorage.setItem(DRAFTS_KEY, JSON.stringify(d));
+}
+
+function loadBaseDocs(): ApplicationDraft {
+  try { const r = localStorage.getItem(BASE_DOCS_KEY); return r ? JSON.parse(r) : { cv: "", coverLetter: "", interviewPrep: "", strategy: "" }; }
+  catch { return { cv: "", coverLetter: "", interviewPrep: "", strategy: "" }; }
+}
+
+function saveBaseDocs(d: ApplicationDraft) {
+  localStorage.setItem(BASE_DOCS_KEY, JSON.stringify(d));
+}
+
+type SavedDoc = { id: string; type: string; jobTitle?: string; content: string; createdAt: string };
+
+function loadSavedDocs(): SavedDoc[] {
+  try { const r = localStorage.getItem(SAVED_DOCS_KEY); return r ? JSON.parse(r) : []; }
+  catch { return []; }
+}
+
+function persistSavedDoc(doc: SavedDoc) {
+  const existing = loadSavedDocs();
+  existing.unshift(doc);
+  // Keep last 50 documents
+  localStorage.setItem(SAVED_DOCS_KEY, JSON.stringify(existing.slice(0, 50)));
 }
 
 // ============================================================
@@ -303,6 +362,10 @@ export function NinaProvider({ children }: { children: ReactNode }) {
   const [drafts, setDrafts] = useState<ApplicationDraft>(loadDrafts);
   const [emailPreview, setEmailPreview] = useState<EmailPreview | null>(null);
   const [interactionMode, setInteractionMode] = useState<"chat" | "voice">("chat");
+  const [currentAnalysis, setCurrentAnalysis] = useState<DomainJobAnalysis | null>(null);
+  const [currentApplicationId, setCurrentApplicationId] = useState<string | null>(null);
+  const [baseDocuments, setBaseDocumentsState] = useState<ApplicationDraft>(loadBaseDocs);
+  const [savedDocuments, setSavedDocuments] = useState<SavedDoc[]>(loadSavedDocs);
 
   const updateProfile = useCallback((updates: Partial<UserProfile>) => {
     setProfile((prev) => {
@@ -461,6 +524,198 @@ export function NinaProvider({ children }: { children: ReactNode }) {
   const openCompose = useCallback(() => setComposeOpen(true), []);
   const closeCompose = useCallback(() => setComposeOpen(false), []);
 
+  // ------------------------------------------------------------
+  // Structured job analysis (Step 9) — calls /api/jobs/analyze
+  // with graceful fallback to a minimal local shape so the rest
+  // of the app never has to handle null.
+  // ------------------------------------------------------------
+  const loadJobAnalysis = useCallback(async (job: Job): Promise<DomainJobAnalysis | null> => {
+    if (!job) return null;
+    try {
+      const analysis = (await analyzeJob(profile, job)) as DomainJobAnalysis | null;
+      if (analysis) {
+        setCurrentAnalysis(analysis);
+        return analysis;
+      }
+    } catch {
+      /* network fail — keep silent, use local fallback */
+    }
+    // Local fallback — derive a minimal analysis from the existing scoreJob()
+    const { fit, reality } = scoreJob(job, profile);
+    const combined = Math.round(fit * 0.6 + reality * 0.4);
+    const fallback: DomainJobAnalysis = {
+      jobId: job.id,
+      fitScore: fit,
+      realityScore: reality,
+      combinedScore: combined,
+      verdict: combined >= 70 ? "go" : combined >= 50 ? "stretch" : "skip",
+      fitSummary: job.why || "Einsch\u00E4tzung folgt.",
+      strengthsToHighlight: job.strengths || [],
+      missingSignals: [],
+      riskFactors: job.risks || [],
+      positioningAdvice: "",
+      recommendedNextStep: "",
+      generatedAt: new Date().toISOString(),
+    };
+    setCurrentAnalysis(fallback);
+    return fallback;
+  }, [profile]);
+
+  const clearAnalysis = useCallback(() => setCurrentAnalysis(null), []);
+
+  // ------------------------------------------------------------
+  // Persistent application lifecycle (Step 10)
+  // ------------------------------------------------------------
+  const ensureApplication = useCallback(async (userId?: string): Promise<string | null> => {
+    if (currentApplicationId) return currentApplicationId;
+    const uid = userId || localStorage.getItem("novara_user_id") || "demo-user";
+    const app = await createApplicationApi(uid, activeJob?.id, activeJob || undefined);
+    const id = app?.id || null;
+    if (id) setCurrentApplicationId(id);
+    return id;
+  }, [activeJob, currentApplicationId]);
+
+  const generateServerDocumentForApplication = useCallback(
+    async (
+      type: "cv" | "cover_letter" | "interview_prep" | "strategy",
+      userId?: string
+    ): Promise<string | null> => {
+      const appId = await ensureApplication(userId);
+      if (!appId) return null;
+      setGenerating(true);
+      try {
+        const doc = await generateApplicationDocument(appId, type, profile, activeJob || undefined);
+        const content: string = doc?.content || "";
+        // Mirror the persisted result into the local draft cache
+        // so existing UI reading from `drafts` stays in sync.
+        const draftKey: keyof ApplicationDraft | null =
+          type === "cv" ? "cv" :
+          type === "cover_letter" ? "coverLetter" :
+          type === "interview_prep" ? "interviewPrep" :
+          type === "strategy" ? "strategy" :
+          null;
+        if (draftKey && content) updateDraft(draftKey, content);
+        return content;
+      } finally {
+        setGenerating(false);
+      }
+    },
+    [activeJob, profile, ensureApplication, updateDraft]
+  );
+
+  // Base document management — the user's core documents that don't change
+  // when a new job is selected. Job-adapted versions are derived from these.
+  const setBaseDocument = useCallback((field: keyof ApplicationDraft, content: string) => {
+    setBaseDocumentsState((prev) => {
+      const next = { ...prev, [field]: content };
+      saveBaseDocs(next);
+      return next;
+    });
+    // Also persist as a saved document entry
+    const doc: SavedDoc = {
+      id: `base_${field}_${Date.now()}`,
+      type: field === "cv" ? "Lebenslauf (Basis)" : field === "coverLetter" ? "Anschreiben (Basis)" : field === "interviewPrep" ? "Interview Vorbereitung (Basis)" : "Strategie (Basis)",
+      content,
+      createdAt: new Date().toISOString(),
+    };
+    persistSavedDoc(doc);
+    setSavedDocuments(loadSavedDocs());
+  }, []);
+
+  // Generate all 5 documents adapted to a specific job from the base documents.
+  // Returns the full bundle. Also saves each as a versioned document.
+  const generateJobAdaptedBundle = useCallback(async (job: Job): Promise<{
+    cv: string; coverLetter: string; interviewPrep: string; strategy: string;
+  } | null> => {
+    setGenerating(true);
+    try {
+      const baseCV = baseDocuments.cv || drafts.cv || "";
+      const types: Array<{ key: keyof ApplicationDraft; apiType: "cv" | "cover-letter" | "interview" | "strategy" }> = [
+        { key: "cv", apiType: "cv" },
+        { key: "coverLetter", apiType: "cover-letter" },
+        { key: "interviewPrep", apiType: "interview" },
+        { key: "strategy", apiType: "strategy" },
+      ];
+
+      const jobCtx = `Zielrolle: ${job.title} bei ${job.company}${job.location ? ` in ${job.location}` : ""}`;
+
+      // Per-document-type adaptation instructions. The CV instruction is
+      // much stricter about preserving the user's original content.
+      const adaptInstructions: Record<keyof ApplicationDraft, string> = {
+        cv:
+          `Passe diesen Lebenslauf auf die Stelle ${job.title} bei ${job.company} an.\n\n` +
+          "STRENGE REGELN:\n" +
+          "- Behalte ALLE originalen Fakten, Erfahrungen, Ausbildung und pers\u00F6nlichen Daten EXAKT bei.\n" +
+          "- Erfinde KEINE neuen Erfahrungen, Positionen, Projekte oder Fakten.\n" +
+          "- Behalte die Grundstruktur und Reihenfolge des Originals bei.\n" +
+          "- WAS du \u00E4ndern darfst:\n" +
+          "  \u2022 Formulierungen professioneller und rollenrelevanter machen\n" +
+          "  \u2022 Keywords der Zielrolle nat\u00FCrlich einbauen\n" +
+          "  \u2022 Relevante Erfahrungen st\u00E4rker betonen, weniger relevante k\u00FCrzer halten\n" +
+          "  \u2022 Profil-Abschnitt auf die Rolle zuspitzen\n" +
+          "  \u2022 Kompetenzen nach Rollenrelevanz sortieren\n" +
+          "- WAS du NICHT \u00E4ndern darfst:\n" +
+          "  \u2022 Keine Fakten hinzuf\u00FCgen die nicht im Original stehen\n" +
+          "  \u2022 Keine Erfahrungen entfernen\n" +
+          "  \u2022 Keine Daten/Zeitr\u00E4ume \u00E4ndern\n" +
+          "  \u2022 Kein komplett neues Dokument erstellen\n" +
+          "Gib NUR den angepassten Lebenslauf zur\u00FCck.",
+        coverLetter:
+          `Passe dieses Anschreiben auf die Stelle ${job.title} bei ${job.company} an. ` +
+          "Behalte alle pers\u00F6nlichen Fakten bei. Richte Motivation, Einstieg und Schwerpunkte auf diese Rolle aus. " +
+          "Gib NUR den angepassten Text zur\u00FCck.",
+        interviewPrep:
+          `Passe diese Interview-Vorbereitung auf die Stelle ${job.title} bei ${job.company} an. ` +
+          "Behalte die Struktur bei, passe Antworten und Positionierung an. " +
+          "Gib NUR den angepassten Text zur\u00FCck.",
+        strategy:
+          `Passe diese Bewerbungsstrategie auf die Stelle ${job.title} bei ${job.company} an. ` +
+          "Aktualisiere Schritte und Positionierung. " +
+          "Gib NUR den angepassten Text zur\u00FCck.",
+      };
+
+      const results = await Promise.allSettled(
+        types.map(async ({ key, apiType }) => {
+          const base = baseDocuments[key] || drafts[key] || "";
+          let text: string;
+          if (base && base.length > 60) {
+            // Adapt existing base document — preserve identity, improve fit
+            text = await rewriteEmail(base, adaptInstructions[key], jobCtx);
+          } else {
+            // No base → generate fresh
+            text = await generateDocument(apiType, profile, job);
+          }
+          return { key, text: text || "" };
+        })
+      );
+
+      const bundle = { cv: "", coverLetter: "", interviewPrep: "", strategy: "" };
+      for (const r of results) {
+        if (r.status === "fulfilled" && r.value.text) {
+          const { key, text } = r.value;
+          bundle[key] = text;
+          updateDraft(key, text);
+          // Save as job-specific version
+          const doc: SavedDoc = {
+            id: `job_${key}_${Date.now()}`,
+            type: key === "cv" ? "Lebenslauf" : key === "coverLetter" ? "Anschreiben" : key === "interviewPrep" ? "Interview Vorbereitung" : "Strategie",
+            jobTitle: `${job.title} bei ${job.company}`,
+            content: text,
+            createdAt: new Date().toISOString(),
+          };
+          persistSavedDoc(doc);
+        }
+      }
+      setSavedDocuments(loadSavedDocs());
+      return bundle;
+    } catch (e) {
+      console.error("generateJobAdaptedBundle error:", e);
+      return null;
+    } finally {
+      setGenerating(false);
+    }
+  }, [baseDocuments, drafts, profile, updateDraft]);
+
   // PDF download
   const downloadDraftPDF = useCallback(async (type: keyof ApplicationDraft) => {
     const content = drafts[type];
@@ -494,6 +749,9 @@ export function NinaProvider({ children }: { children: ReactNode }) {
       currentPage, setCurrentPage,
       composeOpen, openCompose, closeCompose,
       downloadDraftPDF,
+      currentAnalysis, loadJobAnalysis, clearAnalysis,
+      currentApplicationId, ensureApplication, generateServerDocumentForApplication,
+      baseDocuments, setBaseDocument, generateJobAdaptedBundle, savedDocuments,
     }}>
       {children}
     </NinaContext.Provider>

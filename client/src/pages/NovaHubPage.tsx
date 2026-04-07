@@ -89,12 +89,12 @@ useEffect(() => {
   if (mode === "first_time") {
     setTimeout(() => introSpeak(`Hallo${name ? ` ${name}` : ""}, schön dass wir uns endlich kennenlernen.`, 1800), b);
     setTimeout(() => setIntroStage(1), b + 0);          // welcome text
-    setTimeout(() => setIntroStage(2), b + 400);         // right panel 1
-    setTimeout(() => setIntroStage(3), b + 550);         // right panel 2
-    setTimeout(() => setIntroStage(4), b + 700);         // right panel 3
-    setTimeout(() => setIntroStage(5), b + 900);         // left sidebar
-    setTimeout(() => setIntroStage(6), b + 1300);        // buttons
-    setTimeout(() => { setOnboardingCompleted(); setIntroStage(7); }, b + 2000);
+    setTimeout(() => setIntroStage(2), b + 600);         // right panel 1
+    setTimeout(() => setIntroStage(3), b + 850);         // right panel 2
+    setTimeout(() => setIntroStage(4), b + 1100);        // right panel 3
+    setTimeout(() => setIntroStage(5), b + 1400);        // left sidebar
+    setTimeout(() => setIntroStage(6), b + 1900);        // buttons (longer delay than welcome-back)
+    setTimeout(() => { setOnboardingCompleted(); setIntroStage(7); }, b + 2800);
   } else {
     setTimeout(() => introSpeak(name ? `Willkommen zurück, ${name}.` : `Willkommen zurück.`, 1000), b);
     setTimeout(() => setIntroStage(1), b + 0);           // welcome text
@@ -445,7 +445,7 @@ NINA CORE
                   <div style={jobOverlayCardTitle}>{dir}</div>
                   <div style={jobOverlayCardCompany}>Basierend auf deinem Profil</div>
                 </div>
-                <div style={jobOverlayCardFit}>{Math.round(75 + filledFields.length * 3 + i * 2)}%</div>
+                <div style={jobOverlayCardFit}>Passend</div>
               </div>
               <div style={jobOverlayCardWhy}>Passt zu deiner Richtung und erkannten Stärken.</div>
               <div style={jobOverlayCardActions}>
@@ -465,7 +465,7 @@ NINA CORE
 ) : (
   <>
     {introModeRef.current === "first_time" && (
-      <div style={{ ...introVis(1) }}>
+      <div style={{ ...introVis(1), marginTop: "40px" }}>
         <h1 style={heroTitle}>Finde deinen nächsten Job mit Nina</h1>
         <p style={heroText}>Beschreibe kurz, was du suchst, und Nina aktiviert direkt den nächsten Schritt für dich.</p>
       </div>
@@ -506,9 +506,6 @@ NINA CORE
       }}>
         Lieber mit Nina schreiben
       </button>
-      {!isIntroActive && !isPremium ? (
-        <button type="button" onClick={handlePremiumClick} style={{ ...ghostButton, transition: "opacity 0.25s ease-in-out", ...(btnT >= 1 ? { opacity: 0, pointerEvents: "none" as const } : {}) }}>Premium ansehen</button>
-      ) : null}
     </div>
   </>
 )}
@@ -760,11 +757,53 @@ Lieber schreiben
       {(() => { const gapMap: Record<string, string> = { background: "Erfahrung", likes: "Stärken", dislikes: "No-Gos", workStyle: "Arbeitsstil", constraints: "Rahmen", goal: "Zielrichtung" }; const gaps = profileFields.filter((f) => !filledFields.includes(f)).map((f) => gapMap[f] || f); return gaps.length > 0 ? (<div style={vaSection}><div style={vaSectionLabel}>OFFENE LÜCKEN</div><div style={vaChipRow}>{gaps.map((g, i) => <span key={i} style={vaChipMuted}>{g}</span>)}</div></div>) : null; })()}
     </div>
   ) : (
-    /* Hub mode: SystemPanels */
+    /* Hub mode: News / Updates intelligence layer */
     <>
-      <div style={introVis(2)}><SystemPanel eyebrow="KOGNITIVE ANALYSE" title="Signalverarbeitung" statuses={["Verdichte aktuelle Profilsignale", "Erkenne Verhaltensmuster", "Strukturiere Richtungssignale", "Validiere Stärken-Cluster"]} lines={["> scanning profile vectors...", "> detecting behavioral patterns...", "> structuring direction signals...", "> validating strength clusters...", "> recalibrating fit score...", "> indexing personality traits...", "> isolating core motivators...", "> mapping decision patterns...", "> extracting signal confidence...", "> compiling profile matrix..."]} /></div>
-      <div style={introVis(3)}><SystemPanel eyebrow="MATCHING ENGINE" title="Chancenmatrix" statuses={["Isoliere passende Chancen", "Scanne Stellenangebote", "Vergleiche Anforderungen", "Priorisiere Matches"]} lines={["> scanning opportunity database...", "> comparing role requirements...", "> filtering relevant positions...", "> ranking by profile alignment...", "> indexing opportunity clusters...", "> matching skill vectors...", "> evaluating market signals...", "> cross-referencing constraints...", "> computing relevance score...", "> filtering low confidence..."]} /></div>
-      <div style={introVis(4)}><SystemPanel eyebrow="EXECUTION SYSTEM" title="Ausführungslogik" statuses={["Bereite nächste Aktionsschritte vor", "Generiere Bewerbungslogik", "Sequenziere Workflow", "Validiere Ausführungspfade"]} lines={["> preparing cv generation path...", "> sequencing application workflow...", "> validating execution routes...", "> preparing outreach strategy...", "> generating next action tree...", "> compiling interview protocol...", "> optimizing cover letter flow...", "> scheduling follow-up actions...", "> mapping decision checkpoints...", "> finalizing execution plan..."]} /></div>
+      {/* Block 1 — Arbeitsmarkt: Was gerade passiert */}
+      <div style={{ ...introVis(2), ...hubCard }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+          <div style={hubNewBadge}>NEW</div>
+          <div style={hubCardEyebrow}>ARBEITSMARKT</div>
+        </div>
+        <div style={hubCardTitle}>Was gerade passiert</div>
+        <div style={hubNewsBody}>
+          Der Arbeitsmarkt verschiebt sich: Unternehmen setzen zunehmend auf hybride Rollen, die strategisches Denken mit operativer Umsetzung verbinden. Gleichzeitig steigt die Nachfrage nach Profilen mit KI-Kompetenz — besonders in Marketing, Produktentwicklung und Operations.
+        </div>
+      </div>
+
+      {/* Block 2 — Markt Insights: Was wichtig ist */}
+      <div style={{ ...introVis(3), ...hubCard }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+          <div style={hubNewBadge}>NEW</div>
+          <div style={hubCardEyebrow}>MARKT INSIGHTS</div>
+        </div>
+        <div style={hubCardTitle}>Was wichtig ist</div>
+        <div style={hubNewsBody}>
+          Performance Marketing und datengetriebene Ansätze dominieren die Stellenanforderungen. Gleichzeitig werden Soft Skills wie Eigenverantwortung und Kommunikationsstärke häufiger explizit gefordert. Wer beides verbinden kann, hat aktuell einen klaren Vorteil.
+        </div>
+      </div>
+
+      {/* Block 3 — Unsere nächsten Schritte */}
+      <div style={{ ...introVis(4), ...hubCard }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+          <div style={hubNewBadge}>NEW</div>
+          <div style={hubCardEyebrow}>ROADMAP</div>
+        </div>
+        <div style={hubCardTitle}>Was wir bauen</div>
+        <div style={{ display: "grid", gap: "6px", marginTop: "8px" }}>
+          {[
+            "Netzwerk aufbauen",
+            "Unternehmen direkt integrieren",
+            "Freelancer-Angebote sichtbar machen",
+            "Nina als KI-Lösung für Unternehmen öffnen",
+          ].map((item, i) => (
+            <div key={i} style={hubStepEntry}>
+              <div style={hubStepIcon}>{"\u2192"}</div>
+              <div style={hubJobText}>{item}</div>
+            </div>
+          ))}
+        </div>
+      </div>
     </>
   )}
 </aside>
@@ -1275,7 +1314,7 @@ width: "100%",
 maxWidth: focusMode ? "100%" : "1460px",
 margin: "0 auto",
 display: "grid",
-gridTemplateColumns: focusMode ? "1fr" : "280px minmax(0, 1fr) 360px",
+gridTemplateColumns: focusMode ? "1fr" : "300px minmax(0, 1fr) 300px",
 gap: focusMode ? "0px" : "22px",
 alignItems: "start",
 };
@@ -2929,4 +2968,127 @@ background:
 "radial-gradient(circle, rgba(90,127,255,0.16), rgba(90,127,255,0.05) 40%, transparent 74%)",
 filter: "blur(24px)",
 pointerEvents: "none",
+};
+
+// Hub mode — real content panels (replacing SystemPanels)
+const hubCard: React.CSSProperties = {
+  borderRadius: "20px",
+  padding: "18px 20px",
+  border: "1px solid rgba(255,255,255,0.06)",
+  background: "linear-gradient(180deg, rgba(12,18,35,0.45), rgba(8,12,24,0.30))",
+  boxShadow: "0 8px 32px rgba(0,0,0,0.18), inset 0 1px 0 rgba(255,255,255,0.03)",
+  marginBottom: "12px",
+};
+
+const hubCardEyebrow: React.CSSProperties = {
+  fontSize: "9px",
+  fontWeight: 700,
+  letterSpacing: "0.10em",
+  color: "rgba(140,170,240,0.55)",
+  marginBottom: "4px",
+};
+
+const hubCardTitle: React.CSSProperties = {
+  fontSize: "15px",
+  fontWeight: 700,
+  color: "rgba(240,245,255,0.92)",
+  letterSpacing: "-0.02em",
+};
+
+const hubCardEmpty: React.CSSProperties = {
+  fontSize: "12.5px",
+  color: "rgba(255,255,255,0.30)",
+  lineHeight: 1.55,
+  marginTop: "8px",
+};
+
+const hubJobEntry: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  padding: "6px 0",
+};
+
+const hubJobDot: React.CSSProperties = {
+  width: "5px",
+  height: "5px",
+  borderRadius: "50%",
+  background: "rgba(140,170,240,0.50)",
+  flexShrink: 0,
+};
+
+const hubJobText: React.CSSProperties = {
+  fontSize: "13px",
+  fontWeight: 500,
+  color: "rgba(255,255,255,0.72)",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+};
+
+const hubStepEntry: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  padding: "5px 0",
+};
+
+const hubStepIcon: React.CSSProperties = {
+  fontSize: "11px",
+  color: "rgba(140,220,170,0.60)",
+  flexShrink: 0,
+};
+
+const hubNewBadge: React.CSSProperties = {
+  fontSize: "8px",
+  fontWeight: 800,
+  letterSpacing: "0.08em",
+  color: "rgba(140,220,170,0.85)",
+  padding: "2px 6px",
+  borderRadius: "4px",
+  background: "rgba(40,100,70,0.18)",
+  border: "1px solid rgba(70,140,100,0.16)",
+};
+
+const hubNewsBody: React.CSSProperties = {
+  fontSize: "13px",
+  lineHeight: 1.65,
+  color: "rgba(255,255,255,0.60)",
+  marginTop: "8px",
+  fontWeight: 400,
+};
+
+const hubJobCard: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "10px",
+  padding: "10px 12px",
+  borderRadius: "12px",
+  border: "1px solid rgba(255,255,255,0.05)",
+  background: "rgba(255,255,255,0.02)",
+};
+
+const hubJobCardTitle: React.CSSProperties = {
+  fontSize: "13px",
+  fontWeight: 600,
+  color: "rgba(240,245,255,0.88)",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+};
+
+const hubJobCardMeta: React.CSSProperties = {
+  fontSize: "11.5px",
+  color: "rgba(255,255,255,0.38)",
+  marginTop: "2px",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+};
+
+const hubJobCardMatch: React.CSSProperties = {
+  fontSize: "11px",
+  fontWeight: 700,
+  color: "rgba(140,220,170,0.70)",
+  flexShrink: 0,
 };

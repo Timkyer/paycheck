@@ -10,6 +10,9 @@ import dbRouter from "./routes/db";
 import generateRouter from "./routes/generate";
 import emailRouter from "./routes/email";
 import pdfRouter from "./routes/pdf";
+import applicationsRouter from "./routes/applications";
+import ninaRouter from "./routes/nina";
+import parseRouter from "./routes/parse";
 
 // .env sauber laden
 dotenv.config({
@@ -58,7 +61,7 @@ app.use(
 );
 
 // Middleware
-app.use(express.json({ limit: "2mb" }));
+app.use(express.json({ limit: "12mb" }));
 app.use(express.urlencoded({ extended: true }));
 
 // Logging
@@ -84,6 +87,9 @@ app.use("/api/db", dbRouter);
 app.use("/api/generate", generateRouter);
 app.use("/api/email", emailRouter);
 app.use("/api/pdf", pdfRouter);
+app.use("/api/applications", applicationsRouter);
+app.use("/api/nina", ninaRouter);
+app.use("/api/parse", parseRouter);
 
 // 404
 app.use((_req: Request, res: Response) => {
